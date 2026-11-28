@@ -10,6 +10,9 @@ rm -rf "$out"
 mkdir -p "$out"
 cp target/x86_64-pc-windows-gnu/dist/shardfall.exe "$out/"
 export WINEDEBUG=-all DISPLAY=:97
+# Wine 9.0 keeps its server in /run/user/<uid>; without that directory (a container has no login
+# session) it falls back to /tmp and aborts at start: "free(): invalid pointer".
+[ -d "/run/user/$(id -u)" ] || mkdir -p -m 700 "/run/user/$(id -u)"
 Xvfb :97 -screen 0 1600x900x24 >/dev/null 2>&1 &
 xvfb=$!
 trap 'kill $xvfb 2>/dev/null || true' EXIT

@@ -6,6 +6,85 @@ compactions: after any restart read §14, then the top of this file, then `git l
 
 ---
 
+## 2026-11-28 — A new container set up and re-checked; the hook survives the toolchain race
+
+**Found**
+- The session hook failed at start, so nothing was built: the pinned toolchain (Rust 1.98.1)
+  isn't in the image, and the MCP server's `cargo run` and the hook's rustup calls installed it
+  at the same moment. rustup isn't safe to run twice at once: it was left half-installed
+  (`components` listed only rust-std and rust-docs, no `bin/`), every `cargo` failed ("the
+  'cargo' binary … is not applicable to the '1.98.1-…' toolchain"), `wasm-bindgen` and `pav`
+  were never built and the `shardfall` MCP server didn't connect.
+- Wine 9.0 aborted at start ("free(): invalid pointer"): the container has no `/run/user/0`, and
+  Wine's fallback (a server directory under /tmp, named in `~/.wine/wineserver`) crashes (strace).
+- The image's Playwright is now 1.63.0 with Chrome for Testing 158 (1.56.1 with Chromium 1194 on
+  2026-10-18): see Open.
+
+**Built**
+- `.claude/hooks/session-start.sh`: after apt it waits while any process still runs rustup's own
+  binary (a proxy such as `cargo` execs the real tool once its toolchain is in, so one still
+  running is installing), for at most 3 min (a rustup that collided with another can hang for
+  good); checks cargo, rustc, fmt and clippy with `RUSTUP_AUTO_INSTALL=0`; and reinstalls the
+  toolchain if any is broken, up to 3 times (a failed install goes round again instead of ending
+  the hook). With no toolchain it first gives the MCP server's `cargo run` 10 s to start the
+  install, so the server still connects.
+- `scripts/smoke-windows.sh` creates `/run/user/<uid>` (mode 700) when it is missing.
+- This container, by hand: the toolchain reinstalled; `scripts/setup-linux.sh`'s missing packages
+  (mingw-w64, `wine64`, `x11-apps`); `scripts/setup-game.sh` (wasm-bindgen 0.2.129, 63 s); `pav`
+  (210 s); the creature compiler (`npm ci` and build, 3 s; its tracked outputs unchanged).
+
+**Verified**
+- `CHECK_WGSL=1 scripts/check.sh` on `fa596b3`: **all green, 7 m 31 s**: fmt, clippy `-D
+  warnings` native and wasm32, WGSL through Tint (8 modules, 0 errors), tests **612 passed, 0
+  failed, 14 ignored** (91 suites, the counts of 2026-10-18).
+- `pav gpu` → llvmpipe (Mesa 25.2.8); `pav capture scene=blacktap/round/1` draws the brig at sea.
+- `scripts/build-windows.sh`: 3 m 48 s, `shardfall.exe` 84,300,680 bytes (the 2026-10-19 size).
+  `scripts/smoke-windows.sh 30` from a clean Wine state (no `/run/user/0`, no prefix): 13 boot
+  stages ok, title 1.3 s, attract 13.4 s, 0 ERROR / WARN / CRASH; the screenshot is DEMO PLAY over
+  the Second Round broadside; stdout's only errors are ALSA finding no sound card.
+- The single-file HTML builds (`scripts/build-web.sh` with `build-game.sh`'s flags, to scratch:
+  2 m 46 s, 13,452,612 bytes; the committed one is 13,452,628). Its browser check: see Open.
+- The hook, run as a cloud session runs it (`CLAUDE_CODE_REMOTE=true`): a healthy toolchain →
+  exit 0 in 1 s; `bin/` removed (this session's state) → reinstalled, exit 0 in 33 s; a `cargo`
+  auto-installing as the hook starts (the MCP server's case) → the hook waits for it, exit 0 in
+  22 s, and that `cargo` succeeds; a `cargo` arriving late, during the hook's own install (at 11,
+  14 and 18 s) → exit 0 in 31–34 s with a healthy toolchain (that `cargo` failed at 11 and 14 s:
+  in that order the server needs `/mcp`); a hung rustup (a `rustup check` under SIGSTOP) → exit 0
+  in 185 s with the note. These runs caught two faults of the first version, both fixed above: a
+  collided install ended the hook through `set -e`, and a collided rustup that hung (a panic in
+  its disk thread) held the unbounded wait.
+- Python's `venv` and pip work (the asset bench's tiktoken venv); crates.io, npm and the Ubuntu
+  mirrors are reachable through the proxy.
+
+**Decisions**
+- The fix lives in the repo's hook, not in a cloud-environment setup script: this session runs in
+  the user's Default environment, shared by all their repositories, and a new per-repo
+  environment would have a limited network. The hook goes wherever the repo goes.
+- `.mcp.json` stays `cargo run …` (it must keep working on Windows): the hook waits for the
+  server's install rather than the server waiting for the hook.
+- The hook still leaves the Windows cross-build and Wine to `scripts/setup-linux.sh`: 61 packages
+  and 1.44 GB is too much for every session start, for an occasional job.
+- No older browser for the check: getting 10/10 back means downloading Chromium 1194 beside the
+  container's own, which the container's setup advises against. The user's call.
+
+**Open**
+- `node scripts/browser_check.mjs` fails 4 of 10 on Chrome 158 (idle → attract, ☰ → overlay, no
+  console errors on desktop and on phone): about 2 s after boot the browser destroys the WebGPU
+  device ("Device was destroyed" or "A valid external Instance reference no longer exists"), the
+  next `createBuffer` with `mappedAtCreation` throws, and wgpu unwraps it (`webgpu.rs:2461`): the
+  game panics. The committed `dist/` (10/10 on 2026-10-17) fails the same way. A 20-line plain-JS
+  page reproduces it: a device lives 10 s untouched but is destroyed 5–48 ms after it first draws
+  to a canvas, in the headless shell and in new headless, with every flag set tried
+  (`--enable-unsafe-swiftshader`, `--use-gl=angle`, `--use-webgpu-adapter=swiftshader`, without
+  the Vulkan feature, `--disable-vulkan-surface`, `--disable-gpu-compositing`). Real Chrome or
+  Edge on a GPU is most likely unaffected, unverified. Until the browser is fixed or pinned, only
+  the boot to the title, the saves and the reload still mean something in this check.
+- The game panics on a lost WebGPU device instead of saying so; a real GPU reset would do the same.
+- The `shardfall` MCP server didn't connect this session (the toolchain was broken when it
+  started); with `pav` built, `/mcp` reconnects it.
+
+---
+
 ## 2026-11-02 — No more Vercel: the self-contained HTML is the distribution
 
 **Built**
