@@ -35,6 +35,11 @@ rustup_busy() { # a proxy (cargo, rustc) execs the real tool once its toolchain 
   for p in /proc/[0-9]*; do [ "$p/exe" -ef "$rustup_bin" ] && return 0; done 2>/dev/null
   return 1
 }
+wait_rustup() { # at most 3 min (an install takes under 1): a rustup that collided can hang for good
+  local _
+  for _ in $(seq 90); do rustup_busy || return 0; sleep 2; done
+  echo "session-start: a rustup process is still running after 3 min; going on" >&2
+}
 toolchain_ok() ( # look, don't install
   export RUSTUP_AUTO_INSTALL=0
   { cargo --version && rustc --version && cargo fmt --version && cargo clippy --version; } >/dev/null 2>&1
@@ -43,10 +48,10 @@ if ! toolchain_ok; then # give the MCP server's `cargo run` the first go at inst
   for _ in $(seq 10); do rustup_busy && break; sleep 1; done
 fi
 for _ in 1 2 3; do
-  for _ in $(seq 300); do rustup_busy || break; sleep 2; done
+  wait_rustup
   toolchain_ok && break
   rustup toolchain uninstall "$(sed -n 's/^channel *= *"\(.*\)"$/\1/p' rust-toolchain.toml)" >/dev/null 2>&1 || true
-  rustup toolchain install
+  rustup toolchain install || true # a rustup that starts meanwhile can break this one: go round
 done
 toolchain_ok || { echo "session-start: the Rust toolchain is still broken after 3 installs" >&2; exit 1; }
 

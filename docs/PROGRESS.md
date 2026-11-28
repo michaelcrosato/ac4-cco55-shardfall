@@ -6,7 +6,7 @@ Code loads it through `CLAUDE.md`). This repository is the game **Assassin's Keg
 game's journal is `docs/BUILD_LOG.md`, newest first; `docs/HISTORY.md` is shardfall's journal up
 to the vendoring (search it for engine background; don't add to it).
 
-## Where things stand (2026-10-18)
+## Where things stand (2026-11-28)
 - **Shipped** (PR #1, merged 2026-10-17): one polished level, Tab I (a 1.2 km sea, three islands,
   six Rounds, free roam, 26 collectibles, three difficulties, the Drydock), a 10-foot front end
   with attract mode, phones attract-only, a kiosk flag. Every `PLAN.md` §14 box is ticked; the
@@ -16,7 +16,8 @@ to the vendoring (search it for engine background; don't add to it).
   that commit (only docs and `scripts/browser_check.mjs` changed after it); browser check 10/10.
 - **Distribution** (from 2026-11-02): the single-file HTML in `dist/`, kept current with every
   PR that changes the browser build (`CLAUDE.md`, "Distribution"). No Vercel deploys.
-- **Re-checked 2026-10-18** in a fresh container: the toolchain and `scripts/check.sh` (BUILD_LOG).
+- **Re-checked 2026-11-28** in a fresh container: `scripts/check.sh` green (612 tests), the `.exe`
+  under Wine; the session hook now repairs a half-installed toolchain (BUILD_LOG).
 - **Windows `.exe`** (2026-10-19, from `f71af5e`): `scripts/build-windows.sh`, then
   `scripts/smoke-windows.sh 40` under Wine + lavapipe: boots to the title, idles into attract,
   saves next to the `.exe`, 0 errors. Not committed; the build script remakes it.
@@ -40,6 +41,9 @@ to the vendoring (search it for engine background; don't add to it).
   Wine, and keeps the engine's file names (`shardfall.exe`, `.log`, `.toml`).
 - The browser check proves boot, attract, exits and the phone menu only: SwiftShader draws
   under 0.1 fps. Browser audio starts after the first input (the title says so).
+- The container's browser is now Chrome 158 (Playwright 1.63): it destroys a WebGPU device that
+  draws to a canvas under SwiftShader, so `browser_check.mjs` fails 4 of 10 for any build, the
+  committed one included (BUILD_LOG 2026-11-28). The game then panics instead of reporting it.
 - Some data files ignore unknown fields and some references aren't checked: CONTENT_GUIDE,
   "What no check catches". The art checklist's one note: the barracks' back wall is plain.
 - PR #1 had no code review (Codex hit its usage limit).
