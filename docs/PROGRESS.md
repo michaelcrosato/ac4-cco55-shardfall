@@ -26,6 +26,8 @@ to the vendoring (search it for engine background; don't add to it).
   Adding content: `docs/CONTENT_GUIDE.md`. Engine evaluation: `docs/ENGINE_ANALYSIS.md`.
 
 ## Next
+- **Planned 2026-11-28, `docs/UPDATE_PLAN.md`:** the engine to shardfall `d199a74` and 52in1's game
+  standards: Stages 1-4 by its §9 `/goal` (effort xhigh); Stage 5, onto 52in1.com, is the user's.
 - **The plan is done**, Phase 10's optional Windows `.exe` included. Next for it: the user plays
   it on real Windows (frame rate, DX12, gamepads, audio) and reports what they see.
 - **The user's call:** sending the engine changes upstream to shardfall (`ENGINE_UPSTREAM.md`,

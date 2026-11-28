@@ -6,6 +6,57 @@ compactions: after any restart read §14, then the top of this file, then `git l
 
 ---
 
+## 2026-11-28 — A plan: the engine at shardfall `d199a74` and the 52in1 game standards
+
+**Built**
+- `docs/UPDATE_PLAN.md`, from a review of shardfall at `d199a74` (34 commits since our base
+  `0098196`) and of the 52in1 hub at `37e2d82`:
+  - what upstream added;
+  - a trial merge;
+  - the hub's standards mapped to Black Tap;
+  - decisions with defaults;
+  - five stages, the benefits, the risks;
+  - the `/goal` for Stages 1–4 (2,875 characters) and the effort level (xhigh).
+- `scripts/smoke-windows.sh`: Codex's review of #5 (a non-root user without `/run/user/<uid>`
+  was stopped before Wine). It now warns and lets Wine try its fallback. Checked as root and as
+  `nobody`.
+
+**Found**
+- **The vendoring commit `79061e4` is not in `main`'s history.** PR #1 was squash-merged as
+  `514fc6f` onto `3815fea`.
+  - So `ENGINE_UPSTREAM.md`'s `git diff 79061e4` fails in a clone, and `check.sh`'s WGSL trigger
+    always runs.
+  - A sync must graft `514fc6f` onto `0098196` (plan, Stage 1).
+- **The trial merge** (scratch clone; numbers in the plan's §3):
+  - 28 conflicted files, 1,558 of their 2,127 lines being two different crates both named
+    `pav_ui`. After renaming ours to `pav_front`: 25 files, 38 hunks.
+  - It compiled native and wasm32 after a one-line fix. Tests: 744 passed; 8 failed, all from a
+    second `ui` tool, and they pass once ours is renamed.
+  - Breaks git doesn't flag: `build-game.sh`'s `--icon` against upstream's emblem step, and a
+    52in1 session starting a Shardfall round.
+- **The hub's checker** (`lib/hub/catalogue-check.mjs --offline`) on our `dist/` page: 8 ✗ and
+  2 !. Missing: the `hub:` tags and the `game-lines` block.
+- **A real clash on the wall:** `pav_app`'s `shardfall_save`/`_prefs`/`_looks` storage keys
+  against Shardfall v10's, on 52in1's one shared origin.
+
+**Decisions**
+- The plan lives in `docs/`: a root `plan.md` would collide with `PLAN.md` on Windows and macOS,
+  whose file systems ignore case.
+- Its §5 defaults stand until the user answers:
+  - localisation and hub sessions allowed past `PLAN.md` §17.2, in-game co-op and touch still
+    out;
+  - the wall name `assassins-keg-black-tap.html`;
+  - a merge commit for the sync;
+  - `hub:session 0` until the hub's harness passes in a real WebGPU browser.
+- Effort xhigh: the merge's silent breaks need care, `max` buys little on "take both" hunks, and
+  it keeps `hub:effort` true to how Black Tap was built.
+
+**Open**
+- The user's calls: the §5 defaults; who merges PRs; Stage 5 (52in1 takes an outside game only
+  on the owner's word); a WebGPU browser for the checks Chrome 158 can't run.
+
+---
+
 ## 2026-11-28 — A new container set up and re-checked; the hook survives the toolchain race
 
 **Found**
