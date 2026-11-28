@@ -1886,6 +1886,13 @@ the four upgrades; hunting, diving bells, fleet management; a modern-day frame s
 acting (subtitles + voice blips instead); localisation beyond English (but keep strings in
 data); mobile touch controls (mobile is attract-only by design).
 
+**Changed 2026-11-28**, at the user's request to meet 52in1's game standards
+(`docs/UPDATE_PLAN.md` §5, decision 1):
+- Localisation is allowed through the line book (AI Hub Languages v1): English source, translations
+  added by the hub.
+- Hub sessions are allowed: parallel Rounds and moments, run by the hub.
+- In-game co-op, versus and ghosts stay out, and so do touch controls (mobile stays attract-only).
+
 ### 17.3 Decisions already made (change only with a logged reason)
 1. Vendor the engine at the repository root (paths and tools work unchanged).
 2. Game in `crates/blacktap`, reusable systems in `crates/pav_kit`, UI kit in `crates/pav_ui`;
@@ -1906,6 +1913,15 @@ data); mobile touch controls (mobile is attract-only by design).
     autopilot input; mobile is attract-only.
 13. Family-friendly tone: puns, no blood, alcohol as a running joke only.
 14. Don't push to `michaelcrosato/ai-hub`; deliver the HTML in `dist/` named for it.
+    *Changed 2026-11-28 (`docs/UPDATE_PLAN.md` §5, decision 2):*
+    - ai-hub is now 52in1.
+    - `scripts/hub-package.sh` builds the 52in1 package into `target/hub/package/` (never
+      committed).
+    - It goes onto the wall only by a 52in1 session, on the user's word.
+    - `dist/` stays the distribution.
+15. *(2026-11-28)* The UI kit of item 2 is `crates/pav_front`, renamed from `pav_ui`: shardfall
+    added a different crate named `pav_ui`, which comes with the engine sync. Its tool is `front`
+    (was `ui`).
 
 ---
 

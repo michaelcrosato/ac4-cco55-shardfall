@@ -12,11 +12,11 @@ full=false
 step() { printf '\n== %s\n' "$*"; }
 
 # The crates this repository changed or added (the engine's other crates are untouched).
-crates=(pav_core pav_kit pav_ui blacktap pav_view pav_render pav_audio pav_tools pav_app)
+crates=(pav_core pav_kit pav_front blacktap pav_view pav_render pav_audio pav_tools pav_app)
 present=()
 for c in "${crates[@]}"; do [[ -d crates/$c ]] && present+=(-p "$c"); done
 tested=()
-for c in pav_core pav_kit pav_ui blacktap pav_audio pav_tools pav_view; do [[ -d crates/$c ]] && tested+=(-p "$c"); done
+for c in pav_core pav_kit pav_front blacktap pav_audio pav_tools pav_view; do [[ -d crates/$c ]] && tested+=(-p "$c"); done
 
 step "cargo fmt --check"
 cargo fmt --all --check
@@ -27,8 +27,11 @@ cargo clippy --locked -q "${present[@]}" --all-targets -- -D warnings
 step "clippy (wasm32, -D warnings)"
 cargo clippy --locked -q -p pav_app --target wasm32-unknown-unknown -- -D warnings
 
-# WGSL: whenever the shaders differ from the vendored engine (commit 79061e4).
-if ! git diff --quiet 79061e4 -- crates/pav_render/src/shaders 2>/dev/null || [[ ${CHECK_WGSL:-0} == 1 ]]; then
+# WGSL: whenever the shaders differ from the engine's base, shardfall's commit (ENGINE_UPSTREAM.md;
+# fetch shardfall as the remote `up` to have it). Without that commit here, always.
+base=0098196
+if ! git cat-file -e "$base^{commit}" 2>/dev/null || ! git diff --quiet "$base" -- crates/pav_render/src/shaders ||
+	[[ ${CHECK_WGSL:-0} == 1 ]]; then
 	step "WGSL (Tint)"
 	scripts/check-wgsl.sh
 fi

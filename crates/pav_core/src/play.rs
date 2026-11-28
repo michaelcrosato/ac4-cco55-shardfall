@@ -84,7 +84,7 @@ pub fn orbit_offset(yaw_deg: f32, pitch_deg: f32, distance: f32) -> Vec3 {
 
 // ---------------------------------------------------------------- UI
 
-/// The game's HUD and in-play overlays for one frame (drawn by `pav_ui`).
+/// The game's HUD and in-play overlays for one frame (drawn by `pav_front`).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct UiModel {
     pub hud: Vec<HudItem>,
@@ -694,7 +694,7 @@ pub struct FrontEndInfo {
     pub demo: Vec<DemoSegment>,
     /// Credits & About text blocks: (heading, body).
     pub credits: Vec<(String, String)>,
-    /// UI theme (TOML text, `pav_ui::Theme`).
+    /// UI theme (TOML text, `pav_front::Theme`).
     pub theme: String,
     /// Input bindings (TOML text, see `input::Bindings`).
     pub bindings: String,

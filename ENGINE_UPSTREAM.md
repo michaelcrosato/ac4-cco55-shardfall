@@ -5,20 +5,24 @@ This repository vendors the **Pavilion** engine from **shardfall**:
 - Source: https://github.com/michaelcrosato/shardfall
 - Commit: `0098196` ("Co-op plan on hold (#74)"), workspace version 0.1.0
 - What was copied: `git ls-files -- . ':!:pavilion-lite'` (the file set of
-  `scripts/package-agent.sh`), imported unchanged as commit `79061e4` ("Vendor shardfall engine @
-  0098196"). The engine README moved to `docs/ENGINE_README.md`.
+  `scripts/package-agent.sh`), imported unchanged. The engine README moved to
+  `docs/ENGINE_README.md`. The import commit (`79061e4`) was squashed into PR #1 (`514fc6f`),
+  so it isn't in `main`'s history.
+- To compare with it: `git remote add up https://github.com/michaelcrosato/shardfall && git
+  fetch up`, then `git diff 0098196 HEAD -- crates/pav_* scripts web` (ignore `crates/blacktap`).
 
 Every local change to the engine is listed below, grouped by crate, so it can be sent upstream or
 re-applied on a newer engine. "Engine" means every crate except `crates/blacktap` (the game) and
-everything outside `games/blacktap/`. The two new crates (`pav_kit`, `pav_ui`) are
-game-agnostic. `git diff 79061e4 -- crates/pav_* scripts web` shows the exact changes.
+everything outside `games/blacktap/`. The two new crates (`pav_kit`, `pav_front`) are
+game-agnostic. `pav_front` was called `pav_ui` until 2026-11-28; it was renamed because
+shardfall later added a different crate named `pav_ui`.
 
 ## New engine crates
 
 | Crate | What it is | Files |
 |---|---|---|
 | `pav_kit` | Game kit on the hook: `mission` (graphs of steps with conditions, actions, optional objectives, checkpoints, `forced` steps), `dialog` (lines, barks, subtitles), `ballistics` (shots, gravity, water and ground impacts, `elevation_for`), `naval` (sailing with wind and sails, rudder, grounding, collisions, damage, fire, disabling, sinking, repair, brace; AI captains; batteries and mortar; broadside guns that train ±12° toward an aim), `combat` (vitals, attack tokens, tells, counters, assassinations, pistols, tools), `perception` (sight cones with raycasts, hearing, concealment, awareness states, heat), `cinematic`, `camera` (orbit camera with contexts, director cuts), `demo` (showcase personality and watchdog for attract), `shipyard` (lofted hulls, rigging, billowing sails with an emblem). | `crates/pav_kit/src/*.rs` (unit tests inside) |
-| `pav_ui` | 10-foot, controller-first UI kit: theme and OFL fonts, glyphs (DualSense, Xbox, keyboard and mouse), data bindings, settings v2 (controls, camera, audio, display, accessibility, gameplay), the front-end state machine (title, menus, chapters, settings, credits, confirm, attract and its card, pause with map/objectives/settings, mobile menu and about, kiosk), the HUD drawn from `UiModel`, the world map, and a CPU rasteriser for headless captures. | `crates/pav_ui/src/**`, `crates/pav_ui/tests/*`, `assets/fonts/PirataOne`, `assets/fonts/AlegreyaSans` (OFL, with licences) |
+| `pav_front` | 10-foot, controller-first UI kit: theme and OFL fonts, glyphs (DualSense, Xbox, keyboard and mouse), data bindings, settings v2 (controls, camera, audio, display, accessibility, gameplay), the front-end state machine (title, menus, chapters, settings, credits, confirm, attract and its card, pause with map/objectives/settings, mobile menu and about, kiosk), the HUD drawn from `UiModel`, the world map, and a CPU rasteriser for headless captures. | `crates/pav_front/src/**`, `crates/pav_front/tests/*`, `assets/fonts/PirataOne`, `assets/fonts/AlegreyaSans` (OFL, with licences) |
 
 ## `pav_core`
 
@@ -55,7 +59,7 @@ game-agnostic. `git diff 79061e4 -- crates/pav_* scripts web` shows the exact ch
 | Terrain chunk meshes keyed by `pav_core::terrain::render_key`. | `pav_view/src/build.rs` |
 | Draw-list emitters and distortions tracked by key; the game's wind reaches cue particles; `fx.toml` particle layers take `wind`, `drag`, `gravity`, `floor`. | `pav_view/src/play_view.rs`, `src/build.rs`, `src/cue_fx.rs` |
 | **Performance and quality** (PLAN §9.18): hook-game quality presets Low/Medium/High (`view.quality`: render scale, shadow map size `Sun::shadow_map` and reach, ocean grid, plant share, terrain LOD, effects); half-resolution terrain LOD past 160 m with skirts; camera-fitted sun shadows; distance classes on statics and puppet details; plants thinned with distance plus a sparse far forest; screen-size culling (`Scene::cull_pixels`); static batching of plain pieces per region; per-class render stats (`capture stats`, `tour stats=true`). | `pav_render/src/{renderer,scene,cull}.rs`, `pav_view/src/{quality,batch,build,atmos}.rs`, `pav_view/tests/quality.rs` |
-| Looks *Painted Seas* (low-radius Kuwahara on the environment, characters crisp), *Memory Mist*, *Storm*; a look's grade stacks on the game's atmosphere; Settings → Display → Visual Style. | `pav_view/src/looks.toml`, `pav_view/src/atmos.rs`, `pav_ui/src/settings.rs`, `pav_app/src/app/play.rs` |
+| Looks *Painted Seas* (low-radius Kuwahara on the environment, characters crisp), *Memory Mist*, *Storm*; a look's grade stacks on the game's atmosphere; Settings → Display → Visual Style. | `pav_view/src/looks.toml`, `pav_view/src/atmos.rs`, `pav_front/src/settings.rs`, `pav_app/src/app/play.rs` |
 
 ## `pav_audio`
 
@@ -68,13 +72,13 @@ game-agnostic. `git diff 79061e4 -- crates/pav_* scripts web` shows the exact ch
 | Change | Files |
 |---|---|
 | **Haptics**: each tick's `FrameEffects.rumble` cues are collected once by the sim host and played while the game is being played (not menus, pause or attract) when Vibration is on: `gilrs::ff` natively (low → strong motor, high → weak), the Gamepad API's `vibrationActuator.playEffect("dual-rumble")` in the browser (called through `js_sys::Reflect`; web-sys `Navigator` feature). | `src/rumble.rs`, `src/simhost.rs`, `src/app/play.rs`, `Cargo.toml` |
-| Hook games get a front end (`pav_ui`), settings pushed to the game, HUD, audio v2, cue FX, touch (taps reach the front end; the phone ☰), Continue/New Game with saved progress, checkpoint saves, localStorage persistence on the web, developer/kiosk gating, Assassin's Keg branding when it is the start scene. | `src/app.rs`, `src/app/play.rs`, `src/settings.rs`, `src/simhost.rs`, `src/store.rs`, `src/main.rs` |
+| Hook games get a front end (`pav_front`), settings pushed to the game, HUD, audio v2, cue FX, touch (taps reach the front end; the phone ☰), Continue/New Game with saved progress, checkpoint saves, localStorage persistence on the web, developer/kiosk gating, Assassin's Keg branding when it is the start scene. | `src/app.rs`, `src/app/play.rs`, `src/settings.rs`, `src/simhost.rs`, `src/store.rs`, `src/main.rs` |
 
 ## `pav_tools`
 
 | Change | Files |
 |---|---|
-| Kit tools: `ui` (any front-end screen or the HUD to PNG at any size and glyph family), `attract` (headless attract runs with stall and exit checks), `tour` (contact sheet, `stats=true`), `ray`, `ocean`, and `gcmd` — the running game's commands (`ship`, `mission`, `perception`, `fighters`, `level_check`, `markers`), which also answer by their own names; `capture ui=true family= stats=`; `player` shows the traversal state. The `tools/list` budget test is 51,500 chars (was 48,000). | `src/kit_tools.rs`, `src/tools.rs`, `src/session.rs`, `tests/attract.rs`, `tests/asset_errors.rs` |
+| Kit tools: `front` (named `ui` until 2026-11-28; any front-end screen or the HUD to PNG at any size and glyph family), `attract` (headless attract runs with stall and exit checks), `tour` (contact sheet, `stats=true`), `ray`, `ocean`, and `gcmd` — the running game's commands (`ship`, `mission`, `perception`, `fighters`, `level_check`, `markers`), which also answer by their own names; `capture ui=true family= stats=`; `player` shows the traversal state. The `tools/list` budget test is 51,500 chars (was 48,000). | `src/kit_tools.rs`, `src/tools.rs`, `src/session.rs`, `tests/attract.rs`, `tests/asset_errors.rs` |
 | Store index regenerated for the new core materials and props (`pav assets reindex=store`). | `store/STORE.tsv` |
 
 ## Scripts and web

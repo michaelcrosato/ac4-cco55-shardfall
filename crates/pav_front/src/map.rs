@@ -83,7 +83,7 @@ fn is_closed(pts: &[glam::Vec2]) -> bool {
 
 fn cache_for(ctx: &egui::Context, map: &Arc<MapData>) -> Arc<Cache> {
     let key = Arc::as_ptr(map) as usize;
-    let id = egui::Id::new("pav_ui_map_cache");
+    let id = egui::Id::new("pav_front_map_cache");
     if let Some(c) = ctx.data(|d| d.get_temp::<Arc<Cache>>(id)) {
         if c.key == key {
             return c;

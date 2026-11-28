@@ -6,17 +6,17 @@
 //! Composite it over a scene capture with [`composite_over`].
 //!
 //! ```no_run
-//! use pav_ui::{Bindings, GlyphFamily, HudEnv, Settings, Theme};
+//! use pav_front::{Bindings, GlyphFamily, HudEnv, Settings, Theme};
 //! let (theme, bindings, settings) = (Theme::default(), Bindings::default(), Settings::default());
-//! let ui = pav_ui::sample_ui_model();
+//! let ui = pav_front::sample_ui_model();
 //! let (w, h) = (3840u32, 2160u32);
 //! let ppp = h as f32 / 1080.0;
-//! let rgba = pav_ui::raster::render([w, h], ppp, |ctx| pav_ui::theme::install(ctx, &theme), |ctx| {
-//!     let proj = pav_ui::sample_projector(egui::vec2(w as f32 / ppp, 1080.0));
+//! let rgba = pav_front::raster::render([w, h], ppp, |ctx| pav_front::theme::install(ctx, &theme), |ctx| {
+//!     let proj = pav_front::sample_projector(egui::vec2(w as f32 / ppp, 1080.0));
 //!     let env = HudEnv { theme: &theme, bindings: &bindings, family: GlyphFamily::Xbox, settings: &settings, proj, time: 0.0 };
-//!     pav_ui::hud::draw(ctx, &ui, &env);
+//!     pav_front::hud::draw(ctx, &ui, &env);
 //! });
-//! std::fs::write("hud.png", pav_ui::raster::encode_png(w, h, &rgba)).unwrap();
+//! std::fs::write("hud.png", pav_front::raster::encode_png(w, h, &rgba)).unwrap();
 //! ```
 
 use std::collections::BTreeMap;

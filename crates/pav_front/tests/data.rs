@@ -3,9 +3,9 @@
 mod common;
 
 use glam::Vec3;
-use pav_ui::glyph::{self, Glyph, GlyphFamily};
-use pav_ui::settings::{Colorblind, Prompts, Quality, Row, RowValue, SubtitleSize, TABS};
-use pav_ui::{Bindings, PadButton, Projector, Settings, Theme};
+use pav_front::glyph::{self, Glyph, GlyphFamily};
+use pav_front::settings::{Colorblind, Prompts, Quality, Row, RowValue, SubtitleSize, TABS};
+use pav_front::{Bindings, PadButton, Projector, Settings, Theme};
 
 #[test]
 fn settings_round_trip() {
@@ -46,7 +46,7 @@ fn version_1_settings_migrate() {
                 "controls": {"prompt_style": "xbox", "invert_y": true}}"#;
     let (s, err) = Settings::load(v1);
     assert!(err.is_none(), "{err:?}");
-    assert_eq!(s.version, pav_ui::settings::VERSION);
+    assert_eq!(s.version, pav_front::settings::VERSION);
     assert_eq!(s.audio.master, 0.4);
     assert_eq!(s.audio.music, 0.2);
     assert_eq!(s.audio.sfx, 0.6);
@@ -66,11 +66,11 @@ fn every_row_steps_and_resets() {
             let mut s = Settings::default();
             let before = row.value(&s);
             let ch = row.step(&mut s, 1);
-            let ch2 = if ch == pav_ui::settings::Changed::No { row.step(&mut s, -1) } else { ch };
+            let ch2 = if ch == pav_front::settings::Changed::No { row.step(&mut s, -1) } else { ch };
             match before {
-                RowValue::Action => assert_eq!(ch2, pav_ui::settings::Changed::No),
+                RowValue::Action => assert_eq!(ch2, pav_front::settings::Changed::No),
                 _ => {
-                    assert_ne!(ch2, pav_ui::settings::Changed::No, "{row:?} changes");
+                    assert_ne!(ch2, pav_front::settings::Changed::No, "{row:?} changes");
                     assert!(row.reset(&mut s), "{row:?} resets");
                     assert_eq!(s, Settings::default(), "{row:?}");
                 }
@@ -175,7 +175,7 @@ fn theme_file_parses_and_rejects_typos() {
     assert_eq!(Theme::from_toml("").expect("empty is defaults"), Theme::default());
     assert!(Theme::from_toml("[colors]\nparchmint = \"#ffffff\"\n").is_err());
     assert!(Theme::from_toml("[colors]\nink = \"#zz0000\"\n").is_err());
-    assert_eq!(pav_ui::theme::hex("#a8322d80").map(|c| c.a()), Some(0x80));
+    assert_eq!(pav_front::theme::hex("#a8322d80").map(|c| c.a()), Some(0x80));
 }
 
 #[test]
@@ -199,11 +199,11 @@ fn projector_projects_and_rejects_points_behind() {
 #[test]
 fn png_encoder_round_trips_the_header() {
     let px = vec![200u8; 3 * 2 * 4];
-    let png = pav_ui::raster::encode_png(3, 2, &px);
+    let png = pav_front::raster::encode_png(3, 2, &px);
     assert_eq!(&png[..8], &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
     assert_eq!(&png[12..16], b"IHDR");
     assert_eq!(&png[png.len() - 8..png.len() - 4], b"IEND");
     let mut base = vec![0u8, 0, 255, 255];
-    pav_ui::raster::composite_over(&mut base, &[255, 0, 0, 128]);
+    pav_front::raster::composite_over(&mut base, &[255, 0, 0, 128]);
     assert!(base[0] > 120 && base[2] < 135 && base[3] == 255, "{base:?}");
 }

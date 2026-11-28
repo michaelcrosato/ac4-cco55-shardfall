@@ -1,5 +1,5 @@
 //! Tools for hook games with a front end (`Entry::front_end`, e.g. blacktap): the game's UI
-//! rendered headlessly (`ui`, `capture ui=true`), attract mode run faster than real time
+//! rendered headlessly (`front`, `capture ui=true`), attract mode run faster than real time
 //! (`attract`), and the game's own commands (`ship`, `mission`, `perception`, `ocean`,
 //! `level_check`, `tour`) through `Game::command`.
 
@@ -9,10 +9,10 @@ use std::time::Instant;
 use anyhow::{Context, Result, anyhow, bail};
 use pav_core::Sim;
 use pav_core::play::{FrontEndInfo, PlayFrame};
-use pav_ui::frontend::{Command, FrontEnd, Mode, Platform};
-use pav_ui::glyph::GlyphFamily;
-use pav_ui::input::{Nav, UiInput};
-use pav_ui::{Bindings, HudEnv, Projector, Settings, Theme, raster};
+use pav_front::frontend::{Command, FrontEnd, Mode, Platform};
+use pav_front::glyph::GlyphFamily;
+use pav_front::input::{Nav, UiInput};
+use pav_front::{Bindings, HudEnv, Projector, Settings, Theme, raster};
 
 use serde_json::{Value, json};
 
@@ -82,13 +82,13 @@ impl UiKit {
         let pts = egui::vec2(size[0] as f32 / ppp, size[1] as f32 / ppp);
         let proj = match view_proj {
             Some(vp) => Projector::new(vp, pts),
-            None => pav_ui::sample_projector(pts),
+            None => pav_front::sample_projector(pts),
         };
         let theme = &self.theme;
         raster::render(
             size,
             ppp,
-            |ctx| pav_ui::theme::install(ctx, theme),
+            |ctx| pav_front::theme::install(ctx, theme),
             |ctx| {
                 let env = HudEnv { theme, bindings: &self.bindings, family, settings, proj, time: 1.0 };
                 draw(ctx, &env);
@@ -131,13 +131,13 @@ pub fn composite_hud(s: &mut Session, a: &Args, w: u32, h: u32) -> Result<(Vec<u
     let frame = s.sim.frame();
     let model = frame.play.as_ref().map(|p| p.ui.clone()).unwrap_or_default();
     let settings = Settings::default();
-    let layer = kit.render([w, h], Some(vp), family(a)?, &settings, |ctx, env| pav_ui::hud::draw(ctx, &model, env));
+    let layer = kit.render([w, h], Some(vp), family(a)?, &settings, |ctx, env| pav_front::hud::draw(ctx, &model, env));
     let coverage = raster::coverage(&layer);
     raster::composite_over(&mut rgba, &layer);
     Ok((rgba, json!({ "ui_coverage": (coverage * 1000.0).round() / 1000.0 })))
 }
 
-/// `ui`: renders a front-end screen or the HUD to PNG (over the live frame when a game runs).
+/// `front`: renders a front-end screen or the HUD to PNG (over the live frame when a game runs).
 pub fn t_ui(s: &mut Session, a: &Args) -> Result<Output> {
     let screen = get_str(a, "screen").unwrap_or("hud").to_string();
     let [w, h] = size(a, 1920, 1080)?;
@@ -156,12 +156,12 @@ pub fn t_ui(s: &mut Session, a: &Args) -> Result<Output> {
     let live = s.sim.frame().play.as_deref().cloned();
     let frame: PlayFrame = match (&live, sample) {
         (Some(f), false) => f.clone(),
-        _ => PlayFrame { ui: pav_ui::sample_ui_model(), ..Default::default() },
+        _ => PlayFrame { ui: pav_front::sample_ui_model(), ..Default::default() },
     };
     let settings = Settings::default();
     let mut reply = json!({ "screen": screen });
     let layer = if screen == "hud" {
-        kit.render([w, h], vp, fam, &settings, |ctx, env| pav_ui::hud::draw(ctx, &frame.ui, env))
+        kit.render([w, h], vp, fam, &settings, |ctx, env| pav_front::hud::draw(ctx, &frame.ui, env))
     } else {
         let mode = mode_of(&screen)?;
         let mobile = matches!(mode, Mode::MobileMenu | Mode::MobileAbout);

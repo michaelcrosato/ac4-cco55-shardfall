@@ -22,7 +22,7 @@ to the vendoring (search it for engine background; don't add to it).
   `scripts/smoke-windows.sh 40` under Wine + lavapipe: boots to the title, idles into attract,
   saves next to the `.exe`, 0 errors. Not committed; the build script remakes it.
 - Code: the game is `crates/blacktap` with its data in `games/blacktap/`; the reusable kit is
-  `crates/pav_kit` and `crates/pav_ui`; every engine change is listed in `ENGINE_UPSTREAM.md`.
+  `crates/pav_kit` and `crates/pav_front`; every engine change is listed in `ENGINE_UPSTREAM.md`.
   Adding content: `docs/CONTENT_GUIDE.md`. Engine evaluation: `docs/ENGINE_ANALYSIS.md`.
 
 ## Next
@@ -50,7 +50,7 @@ to the vendoring (search it for engine background; don't add to it).
   "What no check catches". The art checklist's one note: the barracks' back wall is plain.
 - PR #1 had no code review (Codex hit its usage limit).
 - Engine (shardfall's open issues at the vendoring): its egui HUD and menus are invisible to the
-  tools (the game's own UI isn't: `pav ui`); the `campaign` bot stalls on Shardfall's level 4;
+  tools (the game's own UI isn't: `pav front`); the `campaign` bot stalls on Shardfall's level 4;
   copies of one asset patched to different materials under one key draw one material.
 
 ## Keeping this page current

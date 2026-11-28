@@ -1,4 +1,4 @@
-# Assassin's Keg: Black Tap — input bindings (PLAN §10), read by pav_ui::Bindings.
+# Assassin's Keg: Black Tap — input bindings (PLAN §10), read by pav_front::Bindings.
 #
 # Each [[action]] is one button bit of pav_core::input::InputFrame (`bit` 0..31: the numbers
 # are part of the game's replays and the bot, so never renumber them).

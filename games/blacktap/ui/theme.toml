@@ -1,4 +1,4 @@
-# Assassin's Keg: Black Tap — UI theme (PLAN §11.2), read by pav_ui::Theme::from_toml.
+# Assassin's Keg: Black Tap — UI theme (PLAN §11.2), read by pav_front::Theme::from_toml.
 # Colours are sRGB "#rrggbb"; sizes are points at 1080p (the UI scales with screen height).
 # Unknown names are errors, so typos show up at load.
 

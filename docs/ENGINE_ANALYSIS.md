@@ -44,7 +44,7 @@ Ranked by how much output each saved (the files are in [`ENGINE_UPSTREAM.md`](..
 1. **Hook v2 — the play frame** (`pav_core::play`): a game hands the view, app and tools a
    `PlayFrame` {camera hint, `UiModel`, `DrawList`, `Atmosphere`, `AudioState`,
    `FrameEffects`} each frame. Everything the player sees and hears became data a test can read.
-2. **`pav_ui`**: a 10-foot, controller-first UI kit (theme, OFL fonts, glyphs for DualSense,
+2. **`pav_front`**: a 10-foot, controller-first UI kit (theme, OFL fonts, glyphs for DualSense,
    Xbox and keyboard, data bindings, settings v2, a front-end state machine with attract and
    kiosk modes, the HUD drawn from `UiModel`) with a CPU rasteriser, so `pav ui` renders every
    screen headless.
@@ -131,4 +131,4 @@ this saved the verification of all of them.
 
 | Game | Built on | Engine parts used | Added to the engine | Biggest gap | Would change |
 |---|---|---|---|---|---|
-| Assassin's Keg: Black Tap (AC IV-like, sea + islands + stealth) | Pavilion @ `0098196` | Sim, games hook, controller, statics, puppets, renderer, audio, `pav` tools, single-file web | Hook v2 play frame, `pav_ui`, `pav_kit`, island/structure/vegetation generators, ocean, traversal, nav25, cue banks, persistence, culling/LOD | Large outdoor worlds and game UI visible to tools | A data contract for everything the player sees and hears (`PlayFrame`) |
+| Assassin's Keg: Black Tap (AC IV-like, sea + islands + stealth) | Pavilion @ `0098196` | Sim, games hook, controller, statics, puppets, renderer, audio, `pav` tools, single-file web | Hook v2 play frame, `pav_front`, `pav_kit`, island/structure/vegetation generators, ocean, traversal, nav25, cue banks, persistence, culling/LOD | Large outdoor worlds and game UI visible to tools | A data contract for everything the player sees and hears (`PlayFrame`) |

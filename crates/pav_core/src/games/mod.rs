@@ -110,7 +110,7 @@ pub trait Game: Clone + Serialize + DeserializeOwned + Send + Sync + 'static {
         None
     }
 
-    /// HUD and overlays, drawn by `pav_ui` in the window and in `capture ui=true`.
+    /// HUD and overlays, drawn by `pav_front` in the window and in `capture ui=true`.
     fn ui(&self, _sim: &Sim) -> UiModel {
         UiModel::default()
     }
