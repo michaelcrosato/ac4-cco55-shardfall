@@ -582,7 +582,7 @@ at = [436.0, 0.0, 330.0]
 
 **A new kind** is code in four places, plus its cue (section 9): `stealth.rs` `post` (the
 pickup `match c.kind`: cue, toast, reales) and `draw` (shape, colour); `map.rs` `icons` (unknown
-kinds get no icon) and `pav_ui/src/map.rs` `icon_name` / `paint.rs` `icon` for the legend;
+kinds get no icon) and `pav_front/src/map.rs` `icon_name` / `paint.rs` `icon` for the legend;
 `present.rs` `results`, whose total `"{} / 26"` (20 entries + 6 flotsam) is written in.
 
 ```rust
@@ -597,7 +597,7 @@ toast *Map Piece: a corner of Drye's chart* shows.
 
 **Status:** code only (no `upgrades.toml`). The *Shipwright* tiles after the Round 2 boarding
 offer four; the choice is saved as a flag `upgrade_<key>` and re-applied on load
-(`restore_progress`). The tile row draws at most four (`pav_ui` `hud.rs` `tile_row`): a fifth
+(`restore_progress`). The tile row draws at most four (`pav_front` `hud.rs` `tile_row`): a fifth
 would be selectable but invisible, so replace one or widen `tile_row`. Three edits: `foot.rs`
 `plunder_tiles` (the `Tile { name, desc, cost, icon, disabled }`), `foot.rs` `apply_choice`
 (the key at that index), `rounds.rs` `apply_upgrade` (the effect).
@@ -713,7 +713,7 @@ printf 'load scene=blacktap/drydock\nteleport pos=[-12,2.1,-11]\nstep ticks=30\n
 `game.toml` (`content::GameInfo`: title, ids, the title/new-game/training scenes, chapters);
 `camera.toml` (`pav_kit::camera::CameraContexts`; `level_check` wants the game's 11 contexts);
 `ambience.toml` (`pav_audio::AmbienceBank`; `present.rs` `audio` sets the layers' levels);
-`bindings.toml` (`pav_ui::Bindings`; never renumber a `bit`); `ui/theme.toml` (`pav_ui::Theme`;
+`bindings.toml` (`pav_front::Bindings`; never renumber a `bit`); `ui/theme.toml` (`pav_front::Theme`;
 unknown names are errors); `credits.toml`; `drydock_world.toml` (geometry, as tab1_world.toml).
 
 ## What no check catches

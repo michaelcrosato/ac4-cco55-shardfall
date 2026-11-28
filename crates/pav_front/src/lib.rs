@@ -1,4 +1,4 @@
-//! # pav_ui — the controller-first "10-foot" UI kit
+//! # pav_front — the controller-first "10-foot" UI kit
 //!
 //! Theme and fonts, controller glyphs, settings, the front-end state machine (title, menus,
 //! settings, credits, pause, attract mode, mobile overlay), the HUD drawn from
@@ -17,7 +17,7 @@
 //! let theme = Theme::from_toml(&info.theme)?;              // games/blacktap/ui/theme.toml
 //! let bindings = Bindings::from_toml(&info.bindings)?;     // games/blacktap/bindings.toml
 //! pav_core::input::buttons::register_names(&names_as_str(bindings.names()));
-//! pav_ui::theme::install(&egui_ctx, &theme);
+//! pav_front::theme::install(&egui_ctx, &theme);
 //! let (settings, err) = Settings::load(&store.get("blacktap_settings").unwrap_or_default());
 //! let mut fe = FrontEnd::new(info, settings, Platform { mobile, kiosk, can_quit }, has_progress);
 //!

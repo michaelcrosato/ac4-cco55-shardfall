@@ -41,7 +41,7 @@ pub struct HudEnv<'a> {
 
 /// The layer the HUD and the front end paint on.
 pub fn layer() -> LayerId {
-    LayerId::new(Order::Background, Id::new("pav_ui"))
+    LayerId::new(Order::Background, Id::new("pav_front"))
 }
 
 /// The painter the HUD and the front end share (one layer, painted in call order).
@@ -169,7 +169,7 @@ fn top_left(p: &Painter, safe: Rect, items: &[HudItem], env: &HudEnv) {
     let mut y = safe.top();
     for it in items {
         if let HudItem::Health { frac, segments, heat } = it {
-            let mem_id = Id::new("pav_ui_hud_health");
+            let mem_id = Id::new("pav_front_hud_health");
             let mut mem = p.ctx().data(|d| d.get_temp::<Memory>(mem_id)).unwrap_or_default();
             if !mem.initialized || *frac < 0.999 || *heat > 0 || env.time < mem.health_seen {
                 mem.health_seen = env.time;

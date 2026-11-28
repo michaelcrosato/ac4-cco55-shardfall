@@ -99,7 +99,7 @@ pub static TOOLS: &[Tool] = &[
         run: t_capture,
     },
     Tool {
-        name: "ui",
+        name: "front",
         help: "A front-end screen or the HUD as a PNG.",
         args: &[
             arg("screen", "string", "hud, title, menu, settings, paused..."),

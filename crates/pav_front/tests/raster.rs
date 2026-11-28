@@ -7,9 +7,9 @@ mod common;
 use std::time::Instant;
 
 use pav_core::play::PlayFrame;
-use pav_ui::frontend::Mode;
-use pav_ui::glyph::{self, Glyph, GlyphFamily};
-use pav_ui::{FrontEnd, HudEnv, Platform, Settings, UiInput, raster};
+use pav_front::frontend::Mode;
+use pav_front::glyph::{self, Glyph, GlyphFamily};
+use pav_front::{FrontEnd, HudEnv, Platform, Settings, UiInput, raster};
 
 /// A sunset sea, standing in for the 3D scene behind the UI.
 fn backdrop(w: u32, h: u32) -> Vec<u8> {
@@ -51,7 +51,7 @@ fn backdrop(w: u32, h: u32) -> Vec<u8> {
 }
 
 fn sample_frame() -> PlayFrame {
-    PlayFrame { ui: pav_ui::sample_ui_model(), ..Default::default() }
+    PlayFrame { ui: pav_front::sample_ui_model(), ..Default::default() }
 }
 
 /// Renders the front end in `mode` at `size` pixels; returns the UI layer (straight alpha).
@@ -64,14 +64,14 @@ fn render_mode(fe: &mut FrontEnd, size: [u32; 2], frame: Option<&PlayFrame>, fam
     raster::render(
         size,
         ppp,
-        |ctx| pav_ui::theme::install(ctx, &theme),
+        |ctx| pav_front::theme::install(ctx, &theme),
         |ctx| {
             let env = HudEnv {
                 theme: &theme,
                 bindings: &bindings,
                 family,
                 settings: &settings,
-                proj: pav_ui::sample_projector(pts),
+                proj: pav_front::sample_projector(pts),
                 time: 1.3,
             };
             fe.draw(ctx, frame, &env);
@@ -144,7 +144,7 @@ fn hud_and_overlays() {
     let ui = render_mode(&mut fe, size, Some(&frame), GlyphFamily::Keyboard);
     save("hud_keyboard_1080", size, &ui, true);
     frame.ui.banner = None;
-    for (name, o) in pav_ui::sample_overlays() {
+    for (name, o) in pav_front::sample_overlays() {
         frame.ui.overlay = Some(o);
         let ui = render_mode(&mut fe, size, Some(&frame), GlyphFamily::PlayStation);
         assert!(raster::coverage(&ui) > 0.02, "{name}");
@@ -193,11 +193,11 @@ fn glyph_sheet() {
     let ui = raster::render(
         size,
         1.0,
-        |ctx| pav_ui::theme::install(ctx, &theme),
+        |ctx| pav_front::theme::install(ctx, &theme),
         |ctx| {
             let p = ctx.layer_painter(egui::LayerId::background());
             p.rect_filled(ctx.viewport_rect(), 0.0, theme.ink);
-            let mut glyphs: Vec<Glyph> = pav_ui::PadButton::ALL.iter().map(|b| Glyph::Pad(*b)).collect();
+            let mut glyphs: Vec<Glyph> = pav_front::PadButton::ALL.iter().map(|b| Glyph::Pad(*b)).collect();
             glyphs.extend([Glyph::LeftStick, Glyph::RightStick, Glyph::DPad, Glyph::DPadHorizontal]);
             let keys: Vec<Glyph> = ["Space", "KeyE", "Escape", "ShiftLeft", "ControlLeft", "Tab", "ArrowLeft", "Digit1", "Enter"]
                 .iter()
@@ -259,10 +259,10 @@ fn glyph_sheet() {
             for (i, name) in icons.iter().enumerate() {
                 let c = egui::pos2(80.0 + (i % 19) as f32 * 95.0, 580.0 + (i / 19) as f32 * 120.0);
                 p.circle_filled(c, 48.0, theme.parchment_dark);
-                pav_ui::paint::icon(&p, name, c, 72.0, theme.parchment_light, &theme);
+                pav_front::paint::icon(&p, name, c, 72.0, theme.parchment_light, &theme);
             }
-            pav_ui::paint::keg_tap(&p, egui::pos2(1500.0, 900.0), 260.0, &theme);
-            pav_ui::paint::medallion(&p, egui::pos2(1150.0, 900.0), 110.0, &theme);
+            pav_front::paint::keg_tap(&p, egui::pos2(1500.0, 900.0), 260.0, &theme);
+            pav_front::paint::medallion(&p, egui::pos2(1150.0, 900.0), 110.0, &theme);
         },
     );
     assert!(raster::coverage(&ui) > 0.9);
@@ -292,17 +292,22 @@ fn parchment_and_glows_have_no_seams() {
     let rgba = raster::render(
         [1920, 1080],
         1.0,
-        |ctx| pav_ui::theme::install(ctx, &theme),
+        |ctx| pav_front::theme::install(ctx, &theme),
         |ctx| {
             let p = ctx.layer_painter(egui::LayerId::background());
             p.rect_filled(ctx.viewport_rect(), 0.0, theme.ink);
             for seed in [0xc4ed, 0x9e5, 0x5e7] {
-                pav_ui::paint::parchment(&p, panel, &theme, seed);
+                pav_front::paint::parchment(&p, panel, &theme, seed);
             }
             for (i, h) in [40.0f32, 80.0, 120.0, 200.0].iter().enumerate() {
                 let r = egui::Rect::from_center_size(egui::pos2(300.0 + i as f32 * 400.0, 560.0), egui::vec2(h * 2.5, *h));
-                pav_ui::paint::glow(&p, r, 30.0, 60.0, pav_ui::theme::alpha(theme.amber, 0.5));
-                pav_ui::paint::blob(&p, r.center() + egui::vec2(0.0, 200.0), *h, pav_ui::theme::alpha(theme.rope_dark, 0.4));
+                pav_front::paint::glow(&p, r, 30.0, 60.0, pav_front::theme::alpha(theme.amber, 0.5));
+                pav_front::paint::blob(
+                    &p,
+                    r.center() + egui::vec2(0.0, 200.0),
+                    *h,
+                    pav_front::theme::alpha(theme.rope_dark, 0.4),
+                );
             }
         },
     );

@@ -1,7 +1,7 @@
 //! The game's own front end in the window: when the start scene is a game with a front end
 //! (`Entry::front_end`) and the app is not in developer mode (`--dev`, `?dev=1`), the window
 //! runs this path instead of the engine demo's: title, menus, settings and pause from
-//! `pav_ui::frontend`, attract mode (the sim host's autopilot plays the game's bot), the HUD
+//! `pav_front::frontend`, attract mode (the sim host's autopilot plays the game's bot), the HUD
 //! from the game's `UiModel`, the game's camera, its music and ambience, and its bindings
 //! (`bindings.toml`) for keyboard, mouse and gamepad.
 
@@ -10,12 +10,12 @@ use std::collections::BTreeSet;
 use glam::{Vec2, Vec3};
 use pav_core::play::{CameraHint, FrontEndInfo, PlayFrame};
 use pav_core::{InputFrame, Sim};
-use pav_ui::bindings::{Bindings, PadButton};
-use pav_ui::frontend::{Command, FrontEnd, Mode, Platform};
-use pav_ui::glyph::GlyphFamily;
-use pav_ui::input::{Nav, UiInput as UiIn};
-use pav_ui::settings::Settings as UiSettings;
-use pav_ui::theme::Theme;
+use pav_front::bindings::{Bindings, PadButton};
+use pav_front::frontend::{Command, FrontEnd, Mode, Platform};
+use pav_front::glyph::GlyphFamily;
+use pav_front::input::{Nav, UiInput as UiIn};
+use pav_front::settings::Settings as UiSettings;
+use pav_front::theme::Theme;
 use web_time::Instant;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
@@ -553,7 +553,7 @@ impl App {
         // ---- devices → the front end's input
         if pad.any {
             p.dev = Dev::Pad;
-            p.family = pad.name.as_deref().map(pav_ui::glyph::family_from_pad_name).unwrap_or(GlyphFamily::Xbox);
+            p.family = pad.name.as_deref().map(pav_front::glyph::family_from_pad_name).unwrap_or(GlyphFamily::Xbox);
         }
         let mut ui = UiIn { stick: pad.left, ..Default::default() };
         for &code in &p.key_taps {
@@ -628,9 +628,9 @@ impl App {
         ui.zoom = p.wheel + (pad.triggers[1] - pad.triggers[0]);
         let forced = p.fe.settings().controls.prompts;
         ui.device = match (forced, p.dev) {
-            (pav_ui::settings::Prompts::PlayStation, _) => GlyphFamily::PlayStation,
-            (pav_ui::settings::Prompts::Xbox, _) => GlyphFamily::Xbox,
-            (pav_ui::settings::Prompts::Keyboard, _) => GlyphFamily::Keyboard,
+            (pav_front::settings::Prompts::PlayStation, _) => GlyphFamily::PlayStation,
+            (pav_front::settings::Prompts::Xbox, _) => GlyphFamily::Xbox,
+            (pav_front::settings::Prompts::Keyboard, _) => GlyphFamily::Keyboard,
             (_, Dev::Pad) => p.family,
             _ => GlyphFamily::Keyboard,
         };
@@ -767,9 +767,9 @@ impl App {
         // The quality preset: the view lowers effects, shadows, ocean, plants and terrain
         // detail (`pav_view::quality`); the scaler sets the resolution (Low 0.5 MP, Medium 1 MP).
         let (quality, preset) = match display.quality {
-            pav_ui::settings::Quality::Low => (crate::quality::Quality::Low, pav_view::quality::QualityChoice::Low),
-            pav_ui::settings::Quality::Medium => (crate::quality::Quality::Medium, pav_view::quality::QualityChoice::Medium),
-            pav_ui::settings::Quality::High => (crate::quality::Quality::High, pav_view::quality::QualityChoice::High),
+            pav_front::settings::Quality::Low => (crate::quality::Quality::Low, pav_view::quality::QualityChoice::Low),
+            pav_front::settings::Quality::Medium => (crate::quality::Quality::Medium, pav_view::quality::QualityChoice::Medium),
+            pav_front::settings::Quality::High => (crate::quality::Quality::High, pav_view::quality::QualityChoice::High),
         };
         view.quality = preset;
         self.builder.now = self.started.elapsed().as_secs_f64();
@@ -817,12 +817,12 @@ impl App {
         self.egui_ctx.set_zoom_factor(ppp / native.max(0.1));
         let raw = state.take(&gfx.window);
         let p = self.play.as_mut().unwrap();
-        let proj = pav_ui::Projector {
+        let proj = pav_front::Projector {
             view_proj: scene.camera.proj * scene.camera.view,
             size: egui::vec2(w as f32 / ppp, h as f32 / ppp),
         };
         let settings = p.fe.settings().clone();
-        let env = pav_ui::hud::HudEnv {
+        let env = pav_front::hud::HudEnv {
             theme: &p.theme,
             bindings: &p.bindings,
             family: ui.device,
@@ -835,7 +835,7 @@ impl App {
         let theme = p.theme.clone();
         if !p.theme_installed {
             p.theme_installed = true;
-            pav_ui::theme::install(&self.egui_ctx, &theme);
+            pav_front::theme::install(&self.egui_ctx, &theme);
         }
         let out = self.egui_ctx.run_ui(raw, |ui| fe.draw(ui.ctx(), play_frame, &env));
         state.platform_output(&gfx.window, out.platform_output);

@@ -88,7 +88,7 @@ node scripts/browser_check.mjs dist/<file>.html out/browser   # desktop + phone 
 ```
 
 Everything is checkable headless with the `pav` tool (`cargo run -p pav_tools --bin pav -- help`):
-`load scene=blacktap/round/3`, `play bot=true`, `capture`, `ui screen=pause_map family=xbox`,
+`load scene=blacktap/round/3`, `play bot=true`, `capture`, `front screen=pause_map family=xbox`,
 `attract minutes=30`, `ship`, `mission goto=round/5@key`, `perception`, `fighters`,
 `level_check`, `tour`, `markers`, `ray`, snapshots, rewind and replays. The bot plays every
 Round (`cargo test -p blacktap --test rounds -- --ignored`) and the whole Tab
@@ -116,7 +116,7 @@ Round (`cargo test -p blacktap --test rounds -- --ignored`) and the whole Tab
 - **Attract mode and platforms** (§12): 10 s idle → the AI plays a five-segment showcase;
   phones play the demo with a ☰ menu; a kiosk flag.
 - **Engine** (§8, [`ENGINE_UPSTREAM.md`](ENGINE_UPSTREAM.md)): hook v2 play frame, `pav_kit`,
-  `pav_ui`, island/structure/vegetation generators, ocean, traversal, nav25, cue banks,
+  `pav_front`, island/structure/vegetation generators, ocean, traversal, nav25, cue banks,
   persistence, culling and LOD.
 
 ## Credits

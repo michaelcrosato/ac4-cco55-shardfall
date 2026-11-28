@@ -8,9 +8,9 @@ use std::collections::BTreeSet;
 
 use glam::Vec3;
 use pav_core::play::{DemoState, PlayFrame, UiRequest};
-use pav_ui::frontend::Mode;
-use pav_ui::glyph::GlyphFamily;
-use pav_ui::{Command, FrontEnd, HudEnv, Nav, Platform, Projector, Settings, UiInput};
+use pav_front::frontend::Mode;
+use pav_front::glyph::GlyphFamily;
+use pav_front::{Command, FrontEnd, HudEnv, Nav, Platform, Projector, Settings, UiInput};
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -52,7 +52,7 @@ fn draw_once(fe: &mut FrontEnd, frame: Option<&PlayFrame>, size: egui::Vec2) {
     let bindings = common::bindings();
     let settings = Settings::default();
     let ctx = egui::Context::default();
-    pav_ui::theme::install(&ctx, &theme);
+    pav_front::theme::install(&ctx, &theme);
     let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)), ..Default::default() };
     let mut out = ctx.run_ui(raw, |ui| {
         let env = HudEnv {
@@ -192,7 +192,7 @@ fn focus_graphs_reach_every_item() {
     assert_eq!(fe.mode(), Mode::Settings);
     let mut expected = Vec::new();
     let mut probe = fe.clone();
-    for _ in 0..pav_ui::settings::TABS.len() {
+    for _ in 0..pav_front::settings::TABS.len() {
         expected.extend(probe.focusables());
         press(&mut probe, Nav::TabNext);
     }
@@ -788,7 +788,7 @@ fn hover_moves_focus_and_click_confirms() {
 #[test]
 fn hud_draws_through_the_front_end_in_play() {
     let mut fe = play();
-    let mut frame = PlayFrame { ui: pav_ui::sample_ui_model(), ..Default::default() };
+    let mut frame = PlayFrame { ui: pav_front::sample_ui_model(), ..Default::default() };
     frame.ui.markers[0].pos = Vec3::new(0.0, 0.0, -50.0);
     draw_once(&mut fe, Some(&frame), egui::vec2(1920.0, 1080.0));
 }

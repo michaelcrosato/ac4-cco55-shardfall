@@ -6,6 +6,33 @@ compactions: after any restart read §14, then the top of this file, then `git l
 
 ---
 
+## 2026-11-28 — Stage 1 of the update plan: our UI kit is `pav_front`, the base is findable
+
+**Built** (`docs/UPDATE_PLAN.md` §6, Stage 1)
+- `crates/pav_ui` → `crates/pav_front`, with every reference: crates, `use` paths, `scripts/check.sh`
+  and the current docs. Its egui ids now say `pav_front_*`.
+- The kit's tool `ui` is now `front` (`front screen=pause_map family=xbox`), and `capture ui=true`
+  is unchanged. Why: shardfall's engine brings a different crate named `pav_ui` and a tool named
+  `ui` of its own (Stage 2).
+- The engine's base is findable again. `ENGINE_UPSTREAM.md` explains that the import commit
+  `79061e4` was squashed into PR #1, and how to compare with shardfall's `0098196` (the remote
+  `up`). `scripts/check.sh` compares the shaders with `0098196` when it is fetched, and otherwise
+  always runs the WGSL check.
+- `PLAN.md` §17.2 and §17.3 record the plan's decisions 1 and 2:
+  - localisation and hub sessions are allowed, while in-game co-op and touch stay out;
+  - the 52in1 package is delivered from `target/hub/package/`, onto the wall only on the user's
+    word;
+  - item 15 records the rename.
+
+**Verify**: `scripts/check.sh`: all green in 7 m 18 s (fmt, clippy native and wasm32, WGSL, 612 tests
+ passed, 0 failed, 14 ignored: the counts before the rename).
+
+**Decisions**
+- `dist/` is not rebuilt for this PR. The rename changes the wasm's symbol names, not what the game
+  does, and a rebuild would add about 13 MB to history for an identical page. Stage 2 rebuilds it.
+
+---
+
 ## 2026-11-28 — A plan: the engine at shardfall `d199a74` and the 52in1 game standards
 
 **Built**
