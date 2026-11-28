@@ -11,8 +11,11 @@ mkdir -p "$out"
 cp target/x86_64-pc-windows-gnu/dist/shardfall.exe "$out/"
 export WINEDEBUG=-all DISPLAY=:97
 # Wine 9.0 keeps its server in /run/user/<uid>; without that directory (a container has no login
-# session) it falls back to /tmp and aborts at start: "free(): invalid pointer".
-[ -d "/run/user/$(id -u)" ] || mkdir -p -m 700 "/run/user/$(id -u)"
+# session) it falls back to /tmp and aborts at start: "free(): invalid pointer". Making it needs
+# root: without that, warn and let Wine try its fallback (other Wine versions survive it).
+rundir=/run/user/$(id -u)
+[ -d "$rundir" ] || mkdir -p -m 700 "$rundir" 2>/dev/null ||
+	echo "smoke-windows: can't create $rundir (needs root); Wine 9.0 may abort without it" >&2
 Xvfb :97 -screen 0 1600x900x24 >/dev/null 2>&1 &
 xvfb=$!
 trap 'kill $xvfb 2>/dev/null || true' EXIT
