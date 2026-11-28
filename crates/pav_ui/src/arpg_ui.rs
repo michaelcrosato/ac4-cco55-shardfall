@@ -9,7 +9,9 @@ use pav_core::arpg::data::{Behavior, Element, data};
 use pav_core::arpg::mechanics::{LevelView, MarkKind};
 use pav_core::arpg::{Difficulty, GameFrame, HeroHud};
 
-use crate::input::Device;
+use pav_core::t;
+
+use crate::Device;
 use crate::touch::Swipes;
 
 /// World -> screen (egui points).
@@ -204,8 +206,11 @@ pub(crate) fn skill_icon(p: &egui::Painter, rect: Rect, key: &str, color: Color3
     }
 }
 
-const SLOT_KEYS: [&str; 6] = ["LMB", "RMB", "Q", "E", "R", "F"];
-const SLOT_PAD: [&str; 6] = ["X", "Y", "B", "RB", "LB", "RT"];
+/// Draws a line with its `{key:action}` glyphs (`t_rich!`) for the device in use.
+pub(crate) fn rich(p: &egui::Painter, at: Pos2, align: Align2, text: &str, size: f32, color: Color32) -> Rect {
+    let style = crate::controls::current().1;
+    crate::glyph::rich(p, at, align, text, size, color, &crate::controls::current_glyphs, style)
+}
 
 fn skill_bar(p: &egui::Painter, h: &HeroHud, center_bottom: Pos2, device: Device) {
     let size = 50.0;
@@ -246,15 +251,11 @@ fn skill_bar(p: &egui::Painter, h: &HeroHud, center_bottom: Pos2, device: Device
         if !s.affordable {
             p.rect_filled(rect, 5.0, Color32::from_rgba_unmultiplied(60, 0, 0, 90));
         }
-        let key = if device == Device::Gamepad { SLOT_PAD[i] } else { SLOT_KEYS[i] };
-        p.text(
-            rect.left_top() + EVec2::new(4.0, 2.0),
-            Align2::LEFT_TOP,
-            key,
-            FontId::proportional(10.0),
-            Color32::from_white_alpha(200),
-        );
         p.rect_stroke(rect, 5.0, Stroke::new(1.0, Color32::from_rgb(120, 98, 70)), egui::StrokeKind::Outside);
+        // The slot's button or key, a badge on its corner.
+        let glyphs = crate::controls::glyphs(&format!("skill{}", i + 1), device);
+        let style = crate::controls::current().1;
+        crate::glyph::draw_all(p, rect.left_top() + EVec2::new(-4.0, 2.0), &glyphs, 20.0, style);
     }
 }
 
@@ -273,6 +274,12 @@ pub fn hud(ctx: &egui::Context, g: &GameFrame, proj: &Projector, device: Device,
     let (k, m) = touch_scale(screen);
     if let Some(l) = &g.level {
         level_hud(&p, g, l, proj, screen, big_map, touch.then_some(&mut *swipes));
+    }
+    if let Some(mo) = &g.moment {
+        moment_hud(&p, mo, screen, if touch { k } else { 1.0 });
+        if mo.outcome.is_none() && mo.goal == pav_core::arpg::moments::Goal::Collect {
+            pile_marks(&p, &g.gold, proj, screen, mo.seconds - mo.left);
+        }
     }
     // The boss bar.
     if let Some(b) = &g.boss {
@@ -334,7 +341,7 @@ pub fn hud(ctx: &egui::Context, g: &GameFrame, proj: &Projector, device: Device,
         if a.rarity >= Rarity::Magic {
             let mut name = a.name.clone();
             if !a.affixes.is_empty() {
-                name = format!("{} ({})", name, a.affixes.join(", "));
+                name = t!("hud.monster_affixes", name = name, affixes = pav_core::arpg::lines::list_comma(&a.affixes));
             }
             p.text(
                 r.center_top() - EVec2::new(0.0, 3.0),
@@ -364,12 +371,16 @@ pub fn hud(ctx: &egui::Context, g: &GameFrame, proj: &Projector, device: Device,
             FloatKind::Heal => {
                 (format!("+{}", short(f.value)), Color32::from_rgba_unmultiplied(90, 230, 110, (fade * 255.0) as u8), 17.0)
             }
-            FloatKind::Gold => {
-                (format!("+{} gold", short(f.value)), Color32::from_rgba_unmultiplied(255, 205, 70, (fade * 255.0) as u8), 14.0)
-            }
-            FloatKind::Xp => {
-                (format!("+{} xp", short(f.value)), Color32::from_rgba_unmultiplied(170, 140, 255, (fade * 255.0) as u8), 13.0)
-            }
+            FloatKind::Gold => (
+                t!("float.gold", amount = short(f.value), count = f.value.round() as i64),
+                Color32::from_rgba_unmultiplied(255, 205, 70, (fade * 255.0) as u8),
+                14.0,
+            ),
+            FloatKind::Xp => (
+                t!("float.xp", amount = short(f.value), count = f.value.round() as i64),
+                Color32::from_rgba_unmultiplied(170, 140, 255, (fade * 255.0) as u8),
+                13.0,
+            ),
             FloatKind::Text => (f.text.clone(), Color32::from_white_alpha((fade * 235.0) as u8), 15.0),
         };
         let font = FontId::proportional(size * pop);
@@ -412,7 +423,7 @@ pub fn hud(ctx: &egui::Context, g: &GameFrame, proj: &Projector, device: Device,
         r,
         h.life / h.life_max.max(1.0),
         Color32::from_rgb(178, 26, 30),
-        &format!("{}/{}", h.life.max(0.0).round(), h.life_max.round()),
+        &t!("hud.orb", value = h.life.max(0.0).round() as i64, max = h.life_max.round() as i64),
     );
     orb(
         &p,
@@ -420,7 +431,7 @@ pub fn hud(ctx: &egui::Context, g: &GameFrame, proj: &Projector, device: Device,
         r,
         h.mana / h.mana_max.max(1.0),
         Color32::from_rgb(40, 70, 190),
-        &format!("{}/{}", h.mana.round(), h.mana_max.round()),
+        &t!("hud.orb", value = h.mana.max(0.0).round() as i64, max = h.mana_max.round() as i64),
     );
     skill_bar(&p, h, bottom + EVec2::new(0.0, 0.0), device);
     // Potion charges and dodge.
@@ -429,18 +440,19 @@ pub fn hud(ctx: &egui::Context, g: &GameFrame, proj: &Projector, device: Device,
         let c = pot + EVec2::new(i as f32 * 14.0, 0.0);
         p.circle_filled(c, 5.5, if i < h.potions { Color32::from_rgb(210, 40, 50) } else { Color32::from_rgb(55, 40, 40) });
     }
-    p.text(
-        pot + EVec2::new(0.0, 10.0),
+    rich(
+        &p,
+        pot + EVec2::new(-6.0, 12.0),
         Align2::LEFT_TOP,
-        if device == Device::Gamepad { "D-pad up" } else { "1 potion" },
-        FontId::proportional(10.0),
-        Color32::from_white_alpha(170),
+        &pav_core::t_rich!("hud.potion"),
+        13.0,
+        Color32::from_white_alpha(190),
     );
     if h.dodge_cd > 0.0 {
         p.text(
             bottom + EVec2::new(250.0 - r - 12.0, -12.0),
             Align2::RIGHT_CENTER,
-            format!("dodge {:.1}", h.dodge_cd),
+            t!("hud.dodge", seconds = (h.dodge_cd * 10.0).round() / 10.0),
             FontId::proportional(11.0),
             Color32::from_white_alpha(180),
         );
@@ -451,9 +463,13 @@ pub fn hud(ctx: &egui::Context, g: &GameFrame, proj: &Projector, device: Device,
     xf.set_width(600.0 * (h.xp / h.xp_next.max(1.0)).clamp(0.0, 1.0) as f32);
     p.rect_filled(xf, 2.0, Color32::from_rgb(150, 120, 255));
     // Top left: who, level, gold, the arena wave.
-    let mut text = format!("{}   Level {}   {} gold   {} kills", h.name, h.level, h.gold, h.kills);
+    // (Separate items, three spaces apart.)
+    let mut text =
+        [h.name.clone(), t!("hud.level", level = h.level), t!("hud.gold", count = h.gold), t!("hud.kills", count = h.kills)]
+            .join("   ");
     if g.wave > 0 {
-        text += &format!("   Wave {}  ({} left)", g.wave, g.monsters);
+        text += "   ";
+        text += &t!("hud.wave", wave = g.wave, count = g.monsters);
     }
     p.text(Pos2::new(14.0, 12.0), Align2::LEFT_TOP, text, FontId::proportional(15.0), Color32::from_rgb(240, 228, 200));
     banners(&p, g, h, screen, 1.0, None);
@@ -471,7 +487,7 @@ fn banners(p: &egui::Painter, g: &GameFrame, h: &HeroHud, screen: Rect, k: f32, 
         let size = if swipes.is_some() { 22.0 * k } else { 30.0 };
         // (Touch screens: above a level's intro banner.)
         let c = screen.center_top() + EVec2::new(0.0, if swipes.is_some() { screen.height() * 0.2 } else { 120.0 });
-        let w = (m.len() as f32 * size * 0.55).min(screen.width() - 20.0);
+        let w = (pav_core::lines::width(m) as f32 * size * 0.55).min(screen.width() - 20.0);
         let place = match swipes {
             Some(s) => {
                 s.place(egui::Id::new("banner"), crate::touch::key(m), Rect::from_center_size(c, EVec2::new(w, size * 1.8)))
@@ -489,7 +505,7 @@ fn banners(p: &egui::Painter, g: &GameFrame, h: &HeroHud, screen: Rect, k: f32, 
         p.text(
             screen.center() - EVec2::new(0.0, 60.0 * k),
             Align2::CENTER_CENTER,
-            "LEVEL UP",
+            t!("hud.level_up"),
             FontId::proportional((44.0 + 10.0 * a) * k),
             Color32::from_rgba_unmultiplied(255, 215, 120, (a * 255.0) as u8),
         );
@@ -498,7 +514,7 @@ fn banners(p: &egui::Painter, g: &GameFrame, h: &HeroHud, screen: Rect, k: f32, 
         p.text(
             screen.center(),
             Align2::CENTER_CENTER,
-            format!("You fell   {:.0}", h.respawn.ceil().max(0.0)),
+            t!("hud.fell", seconds = h.respawn.ceil().max(0.0) as i64),
             FontId::proportional(36.0 * k),
             Color32::from_rgb(230, 80, 70),
         );
@@ -546,13 +562,70 @@ fn touch_vitals(p: &egui::Painter, g: &GameFrame, h: &HeroHud, screen: Rect, k: 
         p.text(Pos2::new(screen.left() + m, y), Align2::LEFT_TOP, text, FontId::proportional(11.5 * k), col);
     };
     if let Some(l) = &g.level {
-        line(y, format!("{} · {}", l.label, l.name), Color32::from_rgba_unmultiplied(255, 214, 150, 200));
+        line(y, t!("level.card", label = &l.label, name = &l.name), Color32::from_rgba_unmultiplied(255, 214, 150, 200));
         y += 15.0 * k;
         if !l.exit_open && !l.boss_name.is_empty() {
-            line(y, format!("Sealed: slay {}", l.boss_name), Color32::from_rgb(255, 120, 90));
+            line(y, t!("hud.sealed.short", boss = &l.boss_name), Color32::from_rgb(255, 120, 90));
         }
     } else if g.wave > 0 {
-        line(y, format!("Wave {} · {} left", g.wave, g.monsters), Color32::from_rgba_unmultiplied(255, 214, 150, 210));
+        line(y, t!("hud.wave.touch", wave = g.wave, count = g.monsters), Color32::from_rgba_unmultiplied(255, 214, 150, 210));
+    }
+}
+
+/// A moment on the 52in1 hub: its goal across the top, the time left as a draining bar, and
+/// how many monsters or piles are left. The outcome shows as the game's banner.
+fn moment_hud(p: &egui::Painter, m: &pav_core::arpg::moments::MomentView, screen: Rect, k: f32) {
+    use pav_core::arpg::moments::Goal;
+    let top = screen.center_top() + EVec2::new(0.0, 40.0 * k);
+    shadowed(p, top, &t!(&format!("moment.goal.{}", m.id)), 24.0 * k, Color32::from_rgb(255, 222, 160));
+    let w = (screen.width() * 0.5).min(420.0 * k);
+    let bar = Rect::from_center_size(top + EVec2::new(0.0, 26.0 * k), EVec2::new(w, 8.0 * k));
+    p.rect_filled(bar.expand(2.0), 4.0, Color32::from_black_alpha(200));
+    let mut fill = bar;
+    fill.set_width(w * (m.left / m.seconds.max(0.1)).clamp(0.0, 1.0));
+    let urgent = m.left < 5.0 && m.outcome.is_none();
+    p.rect_filled(fill, 3.0, if urgent { Color32::from_rgb(230, 90, 60) } else { Color32::from_rgb(240, 198, 112) });
+    let count = match m.goal {
+        Goal::Defeat | Goal::Collect if m.outcome.is_none() => Some(m.remaining as i64),
+        _ => None,
+    };
+    if let Some(n) = count {
+        p.text(
+            bar.center_bottom() + EVec2::new(0.0, 6.0 * k),
+            Align2::CENTER_TOP,
+            t!("moment.remaining", count = n),
+            FontId::proportional(16.0 * k),
+            Color32::from_white_alpha(220),
+        );
+    }
+}
+
+/// A collect moment: a pulsing ring on each pile of gold in view, and an arrow at the screen's
+/// edge toward each one out of it.
+fn pile_marks(p: &egui::Painter, piles: &[Vec3], proj: &Projector, screen: Rect, time: f32) {
+    let gold = Color32::from_rgb(255, 210, 90);
+    let pulse = 1.0 + 0.15 * (time * 6.0).sin();
+    let inner = screen.shrink(28.0);
+    for &at in piles {
+        match proj.to_screen(at).filter(|s| inner.contains(*s)) {
+            Some(s) => {
+                p.circle_stroke(s, 16.0 * pulse, Stroke::new(3.0, gold));
+                p.circle_stroke(s, 16.0 * pulse, Stroke::new(6.0, Color32::from_rgba_unmultiplied(255, 210, 90, 50)));
+            }
+            None => {
+                // Off screen: an arrow on the edge, pointing the way.
+                let c = proj.vp * at.extend(1.0);
+                let n = if c.w.abs() > 1e-3 { c.truncate() / c.w.abs() } else { c.truncate() };
+                let dir = EVec2::new(n.x, -n.y);
+                let Some(dir) = (dir.length() > 1e-4).then(|| dir.normalized()) else { continue };
+                let half = inner.size() * 0.5;
+                let t = (half.x / dir.x.abs().max(1e-4)).min(half.y / dir.y.abs().max(1e-4));
+                let tip = inner.center() + dir * t;
+                let side = EVec2::new(-dir.y, dir.x);
+                let pts = vec![tip, tip - dir * 18.0 + side * 9.0, tip - dir * 18.0 - side * 9.0];
+                p.add(egui::Shape::convex_polygon(pts, gold, Stroke::new(1.5, Color32::from_black_alpha(200))));
+            }
+        }
     }
 }
 
@@ -576,7 +649,7 @@ fn level_hud(
         p.text(
             Pos2::new(14.0, y),
             Align2::LEFT_TOP,
-            format!("{} · {}", l.label, l.name),
+            t!("level.card", label = &l.label, name = &l.name),
             FontId::proportional(14.0),
             if l.endless { Color32::from_rgb(205, 175, 255) } else { Color32::from_rgb(255, 214, 150) },
         );
@@ -585,7 +658,7 @@ fn level_hud(
             p.text(
                 Pos2::new(16.0, y),
                 Align2::LEFT_TOP,
-                format!("{name}: {hint}"),
+                t!("hud.mechanic", name = name, hint = hint),
                 FontId::proportional(11.5),
                 Color32::from_white_alpha(170),
             );
@@ -595,7 +668,7 @@ fn level_hud(
             p.text(
                 Pos2::new(16.0, y + 2.0),
                 Align2::LEFT_TOP,
-                format!("The way down is sealed: slay {}", l.boss_name),
+                t!("hud.sealed", boss = &l.boss_name),
                 FontId::proportional(11.5),
                 Color32::from_rgb(255, 120, 90),
             );
@@ -629,7 +702,7 @@ fn level_hud(
                     q.text(
                         c + EVec2::new(0.0, title * 0.85 + (i as f32 + 1.2) * 16.0 * k),
                         Align2::CENTER_CENTER,
-                        format!("{name}: {hint}"),
+                        t!("hud.mechanic", name = name, hint = hint),
                         FontId::proportional(11.5 * k),
                         Color32::from_white_alpha(190),
                     );
@@ -726,22 +799,29 @@ fn level_hud(
     clip.circle(h, 4.0, Color32::WHITE, Stroke::new(1.5, Color32::BLACK));
     p.rect_stroke(area, 8.0, Stroke::new(1.0, Color32::from_white_alpha(60)), egui::StrokeKind::Inside);
     if !big && !touch {
-        p.text(
+        rich(
+            p,
             area.center_bottom() + EVec2::new(0.0, 4.0),
             Align2::CENTER_TOP,
-            "M: map",
-            FontId::proportional(10.0),
-            Color32::from_white_alpha(130),
+            &pav_core::t_rich!("hud.map_key"),
+            12.0,
+            Color32::from_white_alpha(170),
         );
     }
 }
 
 /// Difficulty sliders (pause menu).
 pub fn difficulty_ui(ui: &mut egui::Ui, d: &mut Difficulty) {
-    ui.label(RichText::new("Difficulty (play-testing)").strong());
+    ui.label(RichText::new(t!("difficulty.heading")).strong());
     ui.horizontal(|ui| {
-        for (name, k) in [("Story", 0.5f32), ("Normal", 1.0), ("Hard", 1.6), ("Brutal", 2.5), ("Nightmare", 4.0)] {
-            if ui.button(name).clicked() {
+        for (name, k) in [
+            ("difficulty.story", 0.5f32),
+            ("difficulty.normal", 1.0),
+            ("difficulty.hard", 1.6),
+            ("difficulty.brutal", 2.5),
+            ("difficulty.nightmare", 4.0),
+        ] {
+            if ui.button(t!(name)).clicked() {
                 d.enemy_damage = k;
                 d.enemy_life = k;
                 d.enemy_speed = 1.0 + (k - 1.0) * 0.12;
@@ -752,15 +832,15 @@ pub fn difficulty_ui(ui: &mut egui::Ui, d: &mut Difficulty) {
     });
     egui::Grid::new("difficulty").num_columns(2).show(ui, |ui| {
         for (label, v, max) in [
-            ("Hero damage", &mut d.player_damage, 10.0),
-            ("Hero life", &mut d.player_life, 10.0),
-            ("Monster damage", &mut d.enemy_damage, 10.0),
-            ("Monster life", &mut d.enemy_life, 10.0),
-            ("Monster speed", &mut d.enemy_speed, 3.0),
-            ("Hit-stop", &mut d.hitstop, 3.0),
-            ("Screen shake", &mut d.shake, 3.0),
+            ("difficulty.hero_damage", &mut d.player_damage, 10.0),
+            ("difficulty.hero_life", &mut d.player_life, 10.0),
+            ("difficulty.monster_damage", &mut d.enemy_damage, 10.0),
+            ("difficulty.monster_life", &mut d.enemy_life, 10.0),
+            ("difficulty.monster_speed", &mut d.enemy_speed, 3.0),
+            ("difficulty.hitstop", &mut d.hitstop, 3.0),
+            ("difficulty.shake", &mut d.shake, 3.0),
         ] {
-            ui.label(label);
+            ui.label(t!(label));
             ui.add(egui::Slider::new(v, 0.0..=max).step_by(0.05));
             ui.end_row();
         }

@@ -56,6 +56,16 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool { name: "status", help: "Tick, time, entity/block counts and state hash.", args: &[], run: t_status },
     Tool {
+        name: "lines",
+        help: "Game text (AI Hub Languages): set the language, show a line, write the book.",
+        args: &[
+            arg("lang", "string", "code; tests: en-XA zh-XC ar-XB"),
+            arg("id", "string", "a line to show"),
+            arg("out", "string", "write the game-lines JSON here"),
+        ],
+        run: t_lines,
+    },
+    Tool {
         name: "entities",
         help: "List entities (id, name, position).",
         args: &[arg("name", "string", "only entities whose name contains this")],
@@ -93,7 +103,7 @@ pub static TOOLS: &[Tool] = &[
             arg("width", "integer", "default 960"),
             arg("height", "integer", "default 540"),
             arg("stats", "string", "true adds render cost; only returns it without an image"),
-            arg("ui", "boolean", "the game's HUD over it"),
+            arg("ui", "boolean", "the game UI over it (default: Shardfall's, in its scenes)"),
             arg("family", "string", "glyphs: playstation, xbox, keyboard"),
         ],
         run: t_capture,
@@ -350,7 +360,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "hero",
-        help: "Change the hero: play as another character (character=KEY: game/heroes.toml; each keeps their own hero, the stash is shared), level, gold, xp to add, a skill on a bar slot (slot=0..5 skill=key), full heal.",
+        help: "Change the hero: another character (character=KEY: game/heroes.toml; each has their own hero, a shared stash), level, gold, xp to add, a bar skill (slot=0..5 skill=key), full heal.",
         args: &[
             arg("character", "string", "play as this character (wanderer, kestrel, ysolde...)"),
             arg("level", "integer", "set the level"),
@@ -440,27 +450,40 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "game_cmd",
-        help: "Do a menu action as the player would (it rides in the input frame, so replays include it): pickup|equip|unequip|drop|sell|buy|stash|take|sell_all|bar|travel|use|auto_loot|sort|character with id/slot/skill/place/spot/name.",
+        help: "A menu action as the player does it (in the input frame: replays include it): pickup|equip|unequip|drop|sell|buy|stash|take|sell_all|bar|travel|use|auto_loot|sort|character with id/slot/skill/place/spot/name.",
         args: &[
             arg("do", "string", "the action"),
-            arg("id", "integer", "item id (equip, drop, sell, buy, stash, take, pickup)"),
-            arg(
-                "slot",
-                "string",
-                "equip slot (weapon, offhand, helmet, body, gloves, boots, belt, amulet, ring1, ring2) or bar slot 0-5",
-            ),
+            arg("id", "integer", "item id"),
+            arg("slot", "string", "equip slot (weapon, offhand, helmet, ring1...) or bar slot 0-5"),
             arg("skill", "string", "skill key for bar"),
             arg("place", "string", "town | arena | lab | level for travel"),
             arg("depth", "integer", "depth for place=level"),
-            arg("spot", "integer", "spot index for use (the way down, a cursed chest)"),
+            arg("spot", "integer", "spot for use (the way down, a chest)"),
             arg("rarity", "integer", "sell_all up to / auto_loot from this rarity (0 normal .. 3 unique, 4 off)"),
-            arg("name", "string", "character: play as this game/heroes.toml character (in town)"),
+            arg("name", "string", "character: a game/heroes.toml key (in town)"),
         ],
         run: crate::game_tools::t_game_cmd,
     },
     Tool {
+        name: "ui",
+        help: "The game UI as the player sees it: HUD, windows and touch controls as text; image=true draws it over the game.",
+        args: &[
+            arg("open", "string", "inventory, character, skills, tree, map, title"),
+            arg("close", "string", "windows, or all"),
+            arg("device", "string", "mouse | pad | touch"),
+            arg("hover", "array", "pointer at [x, y] (tooltips)"),
+            arg("click", "array", "press at [x, y]; its commands run"),
+            arg("tree_zoom", "number", "tree zoom × its opening view (0: all out)"),
+            arg("width", "integer", "default 1280"),
+            arg("height", "integer", "default 720"),
+            arg("image", "boolean", "draw it over a capture"),
+            arg("out", "string", "PNG path"),
+        ],
+        run: crate::game_tools::t_ui,
+    },
+    Tool {
         name: "tree_map",
-        help: "Draw the passive tree (and the first Astral rings) to a PNG: sectors coloured, notables/keystones/masteries ringed, skill nodes blue-ringed, the hero's allocation highlighted.",
+        help: "Draw the passive tree (and the first Astral rings) to a PNG: sectors coloured, notables, keystones and masteries ringed, the hero's allocation highlighted.",
         args: &[
             arg("size", "integer", "image size in pixels (default 1200)"),
             arg("rings", "integer", "Astral rings to include (default 2)"),
@@ -525,9 +548,9 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "turntable",
-        help: "Render a creature alone from several angles into one PNG: seed= (genome, with body/archetype/element), family=, boss=, character= (game/heroes.toml), or the hero; def= lays JSON puppet fields over it (colours, proportions, parts, body plan). Reports its anatomy.",
+        help: "Render a creature alone from several angles into one PNG: seed= (genome, with body/archetype/element), family=, boss=, character=, or the hero; def= lays JSON puppet fields over it. Reports its anatomy.",
         args: &[
-            arg("character", "string", "a playable character (game/heroes.toml) in their starting kit"),
+            arg("character", "string", "a playable character (game/heroes.toml)"),
             arg("seed", "integer", "genome seed"),
             arg("family", "string", "designed family"),
             arg("boss", "string", "boss key or gen:N"),
@@ -535,11 +558,7 @@ pub static TOOLS: &[Tool] = &[
             arg("archetype", "string", "genome archetype"),
             arg("element", "string", "genome element"),
             arg("parts", "string", "genome parts, comma separated (horns,wings,...)"),
-            arg(
-                "def",
-                "object",
-                "puppet fields to lay over it, e.g. {\"parts\": [{\"kind\": \"wings\"}], \"shirt\": \"#3050a0\"}",
-            ),
+            arg("def", "object", "puppet fields over it: colours, proportions, parts, body plan"),
             arg("angles", "integer", "views (default 8)"),
             arg("size", "integer", "pixels per view (default 256)"),
             arg("out", "string", "PNG path"),
@@ -548,15 +567,15 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "animsheet",
-        help: "Render a creature (default: the hero) acting, frame by frame, into one PNG: skill= (swing= a combo's later swing), move= (anim/moves.toml) or clip=; def={\"figure\":NAME} draws an imported body.",
+        help: "Render a creature (default: the hero) acting, frame by frame, into one PNG: skill= (swing= a later combo swing), move= or clip=; def={\"figure\":NAME} draws an imported body.",
         args: &[
             arg("character", "string", "a playable character (game/heroes.toml)"),
             arg("seed", "integer", "genome seed"),
             arg("family", "string", "designed family"),
             arg("boss", "string", "boss key"),
             arg("skill", "string", "skill to perform"),
-            arg("swing", "integer", "skill=: which swing of its combo (1, 2, 3...; a look may strike each differently)"),
-            arg("move", "string", "any move by name (anim/moves.toml), at its own timing"),
+            arg("swing", "integer", "skill=: which swing of its combo (1, 2, 3...)"),
+            arg("move", "string", "a move by name (anim/moves.toml)"),
             arg("hit", "number", "where the hit lands, 0..1 (move=)"),
             arg("side", "number", "-1 plays the move's alternate swing"),
             arg("clip", "string", "a motion clip (SET/Clip or Clip): played start to end"),
@@ -573,7 +592,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "clips",
-        help: "The motion clip library (anim/*.json: animation translated from open libraries, as readable key poses): no args lists the sets; find=WORDS searches names, tags and descriptions; name=SET/Clip shows one clip as readable text with its source and license; set=NAME lists a set; load=FOLDER adds an on-disk library (cmu: every CMU take; 100style: its runs and idle loops; local: your translations that may not be shared). Play one with animsheet clip=.",
+        help: "The motion clip library (anim/*.json: animation translated from open libraries, as readable key poses): no args lists the sets; find=WORDS searches names, tags and descriptions; name=SET/Clip shows one clip with its source and license; set=NAME lists a set; load=FOLDER adds an on-disk library (cmu, 100style, local: translations that may not be shared). Play one with animsheet clip=.",
         args: &[
             arg("find", "string", "words to search for"),
             arg("name", "string", "SET/Clip (or Clip) to show"),
@@ -585,20 +604,16 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "clip_import",
-        help: "Translate an animation library into a clip set (anim/<set>.json: key poses, credits). from= .glb (Rigify/Unreal/Mixamo rigs; sources= ids), .fbx (each stack a clip), .bvh (at=FROM-TO, loop=true: best cycle, way=), set files or a folder. catalog= (anim/catalogs/*.json) tags and credits; with \"$pick\" and no from= it cuts CMU, 100STYLE, Bandai Namco or LaFAN1 moments (the last two to anim/local). list=true: a file's rig and clips.",
+        help: "Translate an animation library into a clip set (anim/<set>.json). from= .glb (Rigify/Unreal/Mixamo; sources= ids), .fbx, .bvh (at=, loop=, way=), set files or a folder. catalog= (anim/catalogs) adds tags and credits; with \"$pick\" and no from= it cuts CMU, 100STYLE, Bandai Namco or LaFAN1 moments (the last two to anim/local).",
         args: &[
             arg("from", "string", "files (comma separated) or a folder of sets"),
-            arg("catalog", "string", "catalog JSON (tags, descriptions, sources, skips, picks)"),
+            arg("catalog", "string", "catalog JSON (tags, sources, skips, picks)"),
             arg("set", "string", "the set's name (MESH2MOTION, CMU ...)"),
             arg("sources", "string", "each library's source id, comma separated"),
             arg("rest", "string", "each library's rest-pose clip, comma separated"),
-            arg(
-                "rm",
-                "string",
-                "each .glb's root-motion twin, comma separated (loops take its speed; travelling clips add <clip>_RM)",
-            ),
+            arg("rm", "string", "each .glb's root-motion twin, comma separated (adds <clip>_RM)"),
             arg("title", "string", "set title"),
-            arg("credit", "string", "credit line (default: the catalog's sources and licenses)"),
+            arg("credit", "string", "credit line (default: the catalog's)"),
             arg("clips", "string", "only these clips, comma separated"),
             arg("tol", "number", "key-pose budget in mm (default 30)"),
             arg("fps", "number", "sampling rate (default 30)"),
@@ -606,7 +621,7 @@ pub static TOOLS: &[Tool] = &[
             arg("at", "string", "a .bvh take's stretch, FROM-TO seconds"),
             arg("loop", "boolean", "a .bvh take loops: cut at its best cycle"),
             arg("min_cycle", "number", "a loop's shortest cycle in seconds (default 0.5)"),
-            arg("way", "string", "a .bvh loop's stretch goes forward, back, left or right of where the hips face"),
+            arg("way", "string", "a .bvh loop's way from the hips: forward, back, left, right"),
             arg("log", "integer", "notes to show (default 60)"),
             arg("name", "string", "the clip's name (one .bvh take)"),
             arg("units", "number", "metres per .bvh unit (default: found from the legs)"),
@@ -618,7 +633,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "asset_import",
-        help: "Model libraries (glTF, OBJ) to format-2 props; rigs to figures. No args: libraries. get=lib/pack downloads; from=FILE|DIR|lib/pack translates (list=true: summary); survey= writes a ledger; check=FILE measures.",
+        help: "Model libraries (glTF, OBJ) to format-2 props; rigs to figures. No args: libraries. get=lib/pack downloads; from=FILE|DIR|lib/pack translates (list=true: summary); survey= a ledger; check=FILE measures.",
         args: &[
             arg("get", "string", "lib/pack to download"),
             arg("survey", "string", "lib/pack or folder"),
@@ -638,7 +653,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "mocap",
-        help: "Open motion-capture databases, translated on demand; no args lists them. find=WORDS searches takes; get=IDS downloads (cmu: all); cut=TAKE fits a moment into a set. survey=ledger measures CMU takes into anim/cmu/takes.tsv; survey=library translates them to anim/cmu.",
+        help: "Open motion-capture databases; no args lists them. find=WORDS searches takes; get=IDS downloads (cmu: all); cut=TAKE fits a moment into a set. survey= measures or translates CMU takes.",
         args: &[
             arg("find", "string", "words to search takes for"),
             arg("lib", "string", "cmu, 100style or all (find)"),
@@ -649,7 +664,7 @@ pub static TOOLS: &[Tool] = &[
             arg("at", "string", "FROM-TO seconds (default: where the take moves)"),
             arg("loop", "boolean", "cut at the best cycle and play in place"),
             arg("min_cycle", "number", "a loop's shortest cycle in seconds (a limp: 0.9)"),
-            arg("way", "string", "the loop's way from the hips: forward, back, left or right (a sidestep take gives each)"),
+            arg("way", "string", "the loop's way from the hips: forward, back, left or right"),
             arg("name", "string", "the clip's name"),
             arg("set", "string", "the set it goes in (default MOCAP)"),
             arg("tags", "string", "tags, space separated"),
@@ -668,7 +683,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "anim_edit",
-        help: "Create, copy, inspect, and edit readable animation clips. Edits are validated, saved to WORKSHOP (WORKSHOP_LOCAL for local sources) and shown in the live preview; sources and credits are kept. Inspect first, then pass its if_revision. key changes only the given pose channels. Undo/redo keep 32 changes.",
+        help: "Create, copy, inspect, and edit readable animation clips. Edits are validated, saved to WORKSHOP (WORKSHOP_LOCAL for local sources) and shown live; credits are kept. Inspect first, then pass its if_revision. Undo/redo keep 32 changes.",
         args: &[
             arg("action", "string", "create | copy | inspect | key | delete_key | replace | retime | mirror | undo | redo"),
             arg("name", "string", "clip name, or WORKSHOP/Name (inspect also accepts any SET/Clip)"),
@@ -680,31 +695,27 @@ pub static TOOLS: &[Tool] = &[
             arg("clip", "object", "complete clip data (replace); source credits are preserved"),
             arg("factor", "number", "duration multiplier (retime); below 1 is faster"),
             arg("if_revision", "string", "expected clip revision from inspect or the last edit"),
-            arg("preview", "boolean", "select the accepted edit in the live preview (default true)"),
+            arg("preview", "boolean", "show it in the live preview (default true)"),
         ],
         run: crate::animation_tools::t_anim_edit,
     },
     Tool {
         name: "anim_preview",
-        help: "View an animation in an isolated studio with the game's renderer; the game resumes when it closes. clip=SET/Clip or move=NAME; play, pause, time, frame steps, speed, repeat, mirror, upper body, travel. Same-name edits keep the clock and camera. No args: preview state; action=pose: the sampled pose. capture/filmstrip show the studio.",
+        help: "View an animation in an isolated studio; the game resumes when it closes. clip=SET/Clip or move=NAME. Same-name edits keep the clock and camera. No args: preview state; action=pose: the sampled pose. capture/filmstrip show the studio.",
         args: &[
             arg("clip", "string", "SET/Clip to view"),
             arg("move", "string", "procedural move to view"),
             arg("playing", "boolean", "true to play, false to pause"),
             arg("time", "number", "seek to this time in seconds"),
-            arg("step", "integer", "step forward or backward this many source frames"),
+            arg("step", "integer", "source frames to step (negative: back)"),
             arg("speed", "number", "playback speed multiplier"),
             arg("repeat", "boolean", "repeat the preview"),
             arg("mirror", "boolean", "swap left and right"),
-            arg("upper", "boolean", "apply the clip to the upper body only"),
+            arg("upper", "boolean", "the upper body only"),
             arg("travel", "boolean", "show the clip's root motion"),
             arg("side", "number", "procedural move side (-1 or 1)"),
-            arg("hit", "number", "procedural move hit point as a fraction from 0 to 1"),
-            arg(
-                "action",
-                "string",
-                "status | open | play | pause | restart | pose | close | fit (pose returns joints; fit frames the full motion)",
-            ),
+            arg("hit", "number", "procedural move hit point, 0..1"),
+            arg("action", "string", "status | open | play | pause | restart | pose (joints) | close | fit (frame the motion)"),
             arg("close", "boolean", "close the studio and resume the game"),
         ],
         run: crate::preview_tools::t_anim_preview,
@@ -754,7 +765,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "asset_preview",
-        help: "Show an object on the isolated stage (the world pauses): name selects, fit frames, turntable spins, close returns. views= returns one framed PNG of several sides.",
+        help: "Show an object on the isolated stage (the world pauses): name selects, fit frames, turntable spins, close returns. views= returns one PNG of several sides.",
         args: &[
             arg("kind", "string", "default prop"),
             arg("action", "string", "default status; pose: kind=creature only"),
@@ -791,27 +802,27 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "creature_edit",
-        help: "Create and revise procedural rigged creatures: create (bundled template, blueprint or seeded theme), patch (atomic named-path SpawnForge ops), surface (skin), copy, inspect, replace, undo, redo, rebuild. Pass if_revision from inspect or the last job. Builds are asynchronous: poll creature_status until published or failed before judging a capture; a failed or superseded job keeps the last good stage. The CLI waits.",
+        help: "Create and revise procedural rigged creatures: create (bundled template, blueprint or seeded theme), patch (atomic named-path SpawnForge ops), surface (skin), copy, inspect, replace, undo, redo, rebuild. Pass if_revision from inspect or the last job. Builds are asynchronous: poll creature_status until published or failed before a capture; a failed job keeps the last good stage. The CLI waits.",
         args: &[
             arg("action", "string", "create | copy | inspect | patch | surface | replace | undo | redo | rebuild"),
             arg("name", "string", "lowercase leaf or CREATURE/name"),
             arg("template", "string", "create from a bundled template id; default ridgeback_stalker"),
-            arg("theme", "string", "create from a catalog theme using seed and optional constraints"),
+            arg("theme", "string", "create from a catalog theme (seed, constraints)"),
             arg("seed", "integer", "deterministic theme seed; default 1"),
             arg("constraints", "object", "theme-generation constraints from the catalog"),
             arg("blueprint", "object", "complete SpawnForge blueprint for create or replace"),
             arg("from", "string", "existing creature source for copy"),
-            arg("quality", "string", "low | medium | high; default medium for creation, otherwise preserve"),
+            arg("quality", "string", "low | medium | high (new: medium; else kept)"),
             arg("ops", "array", "named-path set/add/remove/mirror/scale operations; one build and one undo step"),
             arg("skin", "object", "complete SpawnForge skin settings for action=surface"),
             arg("if_revision", "string", "expected source revision; absent for a new creature"),
-            arg("preview", "boolean", "open accepted selection unless the user switched workspace while building; default true"),
+            arg("preview", "boolean", "show it once built, unless the user moved on (default true)"),
         ],
         run: crate::creature_tools::t_creature_edit,
     },
     Tool {
         name: "creature_preview",
-        help: "View compiled creatures with the game's renderer (other studios are kept). action=open resumes or opens a stage; select name, play/pause, scrub, step, turntable, fit; action=pose returns joints. Uncompiled sources need creature_edit action=rebuild.",
+        help: "View compiled creatures with the game's renderer. action=open resumes or opens a stage; select name, play/pause, scrub, step, turntable, fit; action=pose returns joints. Uncompiled sources need creature_edit action=rebuild.",
         args: &[
             arg("action", "string", "status | open | fit | close | play | pause | restart | pose"),
             arg("name", "string", "CREATURE/name or lowercase leaf"),
@@ -902,7 +913,7 @@ pub static TOOLS: &[Tool] = &[
     // ---- agent tools for building and judging content (agent_tools.rs)
     Tool {
         name: "see",
-        help: "Screenshot with numbered marks on what matters (monsters, hero, townsfolk, loot, spots, level pieces; characters and named objects outside the game) plus a legend: what each number is, its kind, name, rarity, life, distance, world position.",
+        help: "Screenshot with numbered marks on what matters (monsters, hero, townsfolk, loot, spots, level pieces; named objects outside the game) and a legend: each mark's kind, name, rarity, life, distance, position.",
         args: &[
             arg("width", "integer", "default 1280"),
             arg("height", "integer", "default 720"),
@@ -918,7 +929,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "campaign",
-        help: "Balance pass: the bot plays down through the levels (from= a depth, to= the last) for up to seconds= of game time and reports each finished level: minutes, kills, deaths, damage taken, hero level in/out, gold.",
+        help: "Balance pass: the bot plays down the levels (from= a depth, to= the last) for up to seconds= of game time, reporting each level: minutes, kills, deaths, damage taken, hero level in/out, gold.",
         args: &[
             arg("from", "integer", "start at this depth (default: where the hero is)"),
             arg("to", "integer", "stop after this depth (default 12)"),
@@ -936,13 +947,13 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "look",
-        help: "Looks and filter presets (the Look & Filters menu): name= a whole look, section= with preset= / on= (all, objects = characters and objects, environment) / enabled=, reset=true, compare=0.5 (filters on the right only). bench=all or a list of looks renders this moment in each. No args lists them.",
+        help: "Looks and filter presets: name= a whole look, section= with preset= / on= / enabled=, reset=true, compare=0.5 (filters on the right only). bench=all or a list of looks renders each. No args lists them.",
         args: &[
             arg("name", "string", "a whole look (e.g. Pixel heroes, HD-2D, Game Boy world)"),
             arg("section", "string", "pixel, shading, outlines, palette, grading, scanlines, grain, screen, glow"),
             arg("preset", "string", "a preset of that section (e.g. Chunky, Ink, Game Boy, Noir)"),
-            arg("on", "string", "the part of the scene that section's filter is on: all, objects, environment"),
-            arg("enabled", "boolean", "switch that section on (true) or back to the scene's own settings (false)"),
+            arg("on", "string", "where it applies: all, objects (characters, objects), environment"),
+            arg("enabled", "boolean", "on, or back to the scene's own (false)"),
             arg("reset", "boolean", "switch every section off"),
             arg("compare", "number", "filters only right of this screen fraction (0 = whole screen)"),
             arg("bench", "string", "all, or a comma list of looks (plus scene, current) to render side by side"),
@@ -1238,6 +1249,27 @@ fn t_status(s: &mut Session, _: &Args) -> Result<Output> {
     Ok(Output::Json(status(s)))
 }
 
+fn t_lines(_: &mut Session, a: &Args) -> Result<Output> {
+    if let Some(code) = get_str(a, "lang") {
+        pav_core::lines::set_language(code);
+    }
+    let book = pav_core::lines::book();
+    let mut out = json!({
+        "language": pav_core::lines::language(),
+        "own": book.language,
+        "available": pav_core::lines::available(),
+        "lines": book.lines.len(),
+    });
+    if let Some(id) = get_str(a, "id") {
+        out["line"] = json!(pav_core::lines::logical(id, &[]));
+    }
+    if let Some(path) = get_str(a, "out") {
+        std::fs::write(path, book.to_block())?;
+        out["wrote"] = json!(path);
+    }
+    Ok(Output::Json(out))
+}
+
 fn t_entities(s: &mut Session, a: &Args) -> Result<Output> {
     let filter = get_str(a, "name").unwrap_or("");
     let list: Vec<Value> = s
@@ -1354,11 +1386,20 @@ fn t_capture(s: &mut Session, a: &Args) -> Result<Output> {
     };
     let path = PathBuf::from(get_str(a, "out").map(String::from).unwrap_or(format!("out/capture-{}.png", s.sim.state.tick)));
     let t = Instant::now();
+    // A game on the hook draws its HUD with pav_front, only when asked (`ui=true`); Shardfall's
+    // scenes draw their egui UI by default (pav_ui's headless overlay).
+    let frame = s.sim.frame();
     let mut ui_meta = None;
-    let rgba = if get_bool(a, "ui", false)? {
-        let (rgba, meta) = crate::kit_tools::composite_hud(s, a, w, h)?;
-        ui_meta = Some(meta);
-        rgba
+    let rgba = if frame.play.is_some() {
+        if get_bool(a, "ui", false)? {
+            let (rgba, meta) = crate::kit_tools::composite_hud(s, a, w, h)?;
+            ui_meta = Some(meta);
+            rgba
+        } else {
+            s.render(w, h)?
+        }
+    } else if get_bool(a, "ui", crate::session::has_ui(&frame))? {
+        s.render_ui(w, h, Default::default())?.0
     } else {
         s.render(w, h)?
     };
@@ -1431,11 +1472,13 @@ pub fn player_json(s: &Session) -> Value {
     let Some(p) = s.sim.player() else { return json!(null) };
     let ch = p.character.as_ref().unwrap();
     let feet = p.pos - glam::Vec3::Y * ch.height() * 0.5;
-    // The vehicle being driven: its name, speed and heading (0 = +Z/south, 90 = +X/east).
+    // The vehicle being driven: its name, speed and heading (0 = +Z/south, 90 = +X/east), and a
+    // car's gear (-1 reverse, 1-5) with how far through the gear's band of speeds it is (0-1).
     let riding = ch.riding.and_then(|id| s.sim.state.entities.get(id)).map(|v| {
         let body = v.body.and_then(|b| s.sim.state.physics.bodies.get(b));
         let vel = body.map(|b| b.linvel()).unwrap_or_default();
         let fwd = body.map(|b| *b.rotation() * glam::Vec3::Z).unwrap_or(glam::Vec3::Z);
+        let gearbox = v.vehicle.as_ref().filter(|x| x.def.kind == pav_core::vehicle::VehicleKind::Car).map(|x| x.gearbox);
         json!({
             "id": v.id.0,
             "name": v.name,
@@ -1443,6 +1486,8 @@ pub fn player_json(s: &Session) -> Value {
             "vel": [round3(vel.x), round3(vel.y), round3(vel.z)],
             "speed": round3(vel.length()),
             "heading_deg": round3(fwd.x.atan2(fwd.z).to_degrees()),
+            "gear": gearbox.map(|g| g.gear),
+            "rpm": gearbox.map(|g| round3(g.rpm)),
         })
     });
     json!({

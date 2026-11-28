@@ -1,0 +1,353 @@
+# Shardfall on 52in1
+
+How Shardfall takes part in 52in1 (https://52in1.com; the repository is
+`michaelcrosato/52in1`): its sessions (AI Hub Session Protocol v1,
+https://52in1.com/lib/hub/README.md), its wall and the player's settings (AI Hub Catalogue v1,
+https://52in1.com/lib/hub/catalogue.md) and its languages (AI Hub Languages v1,
+https://52in1.com/lib/hub/languages.md; how the game does that is `docs/LANGUAGES.md`).
+Players know the hub as 52in1: whatever a player sees says 52in1, never AI Hub (the protocol's
+own name).
+
+## The page
+`scripts/build-hub.sh --model NAME [--effort LEVEL]` builds the browser game and packs one page,
+`target/hub/pages/shardfall.html`, that plays every way the game plays together: the hub picks
+the online mode each round from its `hub:multiplayer`. `scripts/pack_single_html.py --hub
+web/hub.json` writes the hub's head:
+
+- the session client (`web/hub/session.js`, the hub's own file, unmodified: client 1.4.0) as the
+  first script, right after `<meta charset>`;
+- the catalogue's tags from `web/hub.json` (name, tagline, description, theme colour, type, genre,
+  tags, controls, harness, `hub:webgpu`), `hub:model` and `hub:effort` from the command line
+  (the model that wrote the build, as its maker names it: never written into the repository),
+  the emblem as the icon (an SVG, made in the packer);
+- `hub:players` 1-4, `hub:multiplayer` (`parallel 1-4, ghost 1-4, shared-world co-op 1-4,
+  shared-world versus 2-4, moments 1-4, same-screen co-op 2-4`) and `hub:dualsense` (the
+  DualSense's extras the game uses);
+- the session tags (`hub:session` 1, shared world as the mode when nothing says which, 1-4
+  players, goal, how-to, 8 minutes), each online mode's own goal (`hub:session-goal-parallel`,
+  `-ghost`, `-co-op`, `-versus`, `-moments`) and one `hub:moment` tag per moment;
+- the `game-lines` block (`pav lines`), then the fonts as `font-NAME` blocks before `</body>`.
+
+`web/index.html` holds the page's bridge to the client (`window.shardfallHub`): it connects as
+the page loads with every online mode the page names, keeps the hub's events for the game, and
+passes the game's calls on. As a safety net, a copy whose frame is too slow to answer time-up
+within half the grace period reports its last standing from the page. Outside a session (no
+client, or not in the hub's frame) it does nothing and the game opens on the Pavilion's plaza,
+as it does anywhere.
+
+## On one screen: same-screen co-op
+Outside a session the game itself offers co-op on one screen (`pav_app::couch`): a controller
+that is not the player's own shows "✕ Join"; Cross or Options there adds a hero for it (the
+shared world's party, at the hero's level: Kestrel, Ysolde, then the Wanderer), and holding
+Options takes it out again. The camera frames the party and draws back as it spreads, and a
+player who strays too far is brought back beside the hero, so everyone stays in view. Local
+players fight, pick up gold and level up; trading and the hero's windows stay the hero's. In a
+session the hub's own modes play instead.
+
+## The player's settings
+In 52in1 the game finds the player's settings at `window.AIHubSettings` (the hub's companion
+script puts it there on every game page, in a session or not); the bridge hands them to the
+game as JSON (`hub::settings`), and again whenever the player changes them over the game.
+Shardfall has no music, so `effects` multiplies the game's own effects volume and `music` has
+nothing to scale; the hub applies the master volume and scales every rumble by `vibration`
+itself. Outside 52in1 there are no settings and the game plays as it is.
+
+## The DualSense
+The hub holds the controller; the game reads what the player allows through
+`window.AIHubSettings.dualsense` (the page's bridge, `window.shardfallHub`) and never opens it
+itself. Each extra adds to a control that works on any pad and on keys; the page's
+`hub:dualsense` names them, each once, in the catalogue's order: `light bar, adaptive triggers,
+haptics, motion, touchpad, speaker, microphone` (`web/hub.json`; the packer refuses a name
+twice).
+
+- **Light bar, adaptive triggers, haptics, touchpad** (`pav_app::pad_fx`): the hero's life on
+  the light bar, R2 stiff while its skill can't be cast, short rumbles that say something, the
+  touchpad's press opens the map and a swipe turns the hero's panels.
+- **Motion** (`pav_app::motion`): Shardfall does its own motion aim, so while its Motion aim is
+  on it reads `gyro` once a frame (`shardfallHub.gyroY`) and the hub leaves the right stick
+  alone. Turning the controller left (`gyro.y` +) turns the pad's aim left on screen, by gyro x
+  the frame's seconds x the sensitivity (Low 1, Medium 2, High 3), on top of the stick: a pushed
+  stick gets the turn added from the push on (letting go drops it); at rest the aim follows the
+  hero's facing turned by the controller's turn, and once the controller has been still for
+  0.4 s with no skill held that offset eases back to nothing (a nudge for the next attacks,
+  never an aim left behind). Turns under 2 degrees a second (a hand's tremor, a sensor's drift)
+  add nothing. Settings shows Motion aim (on by default
+  when the player's 52in1 Motion aim is) and its sensitivity while a DualSense is connected;
+  without `motion` the row shows off with a line saying 52in1's Settings allow it. With the
+  game's Motion aim off it never reads the gyro, so the hub's own Motion aim (if the player has
+  it on) turns the right stick again half a second later; a line under the row says so.
+- **Speaker** (`pad_fx::speaker_cue`, the page's `shardfallHub.speaker`): with `speaker`
+  allowed and the game's Controller speaker setting on (its default), the page makes its own
+  AudioContext on the first cue and asks `openSpeaker(ctx)` once; into the node it gives it
+  synthesizes three short cues, on top of the game's own sounds, for the player's own hero
+  (its potions going down, its level going up, a rare or unique item it was the nearest hero
+  to): a potion drunk (three rising gulps), a rare or unique item picked up (a two-note chime, a
+  four-note arpeggio with a shimmer) and a level-up (a short fanfare), at the game's effects
+  volume x 52in1's. A `null` node plays nothing more (asked again when the player's settings
+  change), and a speaker that goes away and comes back is asked for a fresh node. Without `speaker`
+  (it needs a DualSense on a cable and the microphone allowed) the row shows off with a line
+  saying where 52in1 allows it. The page's one AudioContext serves the speaker and the microphone.
+- **Microphone: Shout to roar** (`pav_app::voice`, the page's `shardfallHub.shout`): a loud
+  shout casts the hero's War Cry, as a press of its button on the skill bar does, when War Cry
+  is on the bar (Kestrel starts with it as her fifth skill; others can put it there from level
+  6), alive, off cooldown and affordable; otherwise nothing happens, and the bar's button works
+  as it always did. Not DualSense-only: the hub gives the DualSense's microphone on a cable and
+  the device's own otherwise, so it plays on any controller or the keys. Settings' Shout to roar
+  row shows whenever the game runs in 52in1. Only once `mic` (the player allowed games the
+  microphone, 52in1's Settings, under Sound) is the row live, on by default (`Prefs::shout_roar`
+  None follows `mic`); before that it shows off, greyed, with a line saying where 52in1 allows
+  it, or, while `micLater` (allowed after the game opened), to open Shardfall again; while
+  `muted` a line says the controller's mute button has it off. The game never asks for the
+  microphone until then. With the row on and `mic` true, the game tells the page so every frame
+  (`shout(on)`); the page asks 52in1's `openMicrophone()` once (never `getUserMedia()` first; a
+  `null` stream is asked for again only when the player's settings change), feeds the stream
+  through an AnalyserNode (into the speakers at no volume; the track is asked to turn the
+  browser's gain control off, so a shout stays louder than talk) and hands what came in since
+  its last look, every 30 ms and every frame, to its ear (`window.shoutDetector`, a script
+  block of its own). The ear weighs 20 ms blocks: a shout is 0.25 s of them that are voiced (a
+  vowel repeats itself at a pitch; a breath, a cough or a fan is noise), steady (within 8 dB: a
+  laugh comes in "ha"s, a cough falls away) and loud, all but one block: at RMS 0.05 (-26 dBFS,
+  which a quiet room or the game's sound through the speakers doesn't reach) and at 1.6 times
+  the louder of two levels, each the 90th percentile of its blocks: what it heard in the 3 s
+  before the last 0.25 s (so music, or a voice that gets louder, raises the bar within a
+  second) and how loud the player talks (the last 15 s of voice: silence, noise and a steady
+  background stay out, so a pause however long doesn't move it). A cry is judged against the
+  bar it began at: while a sound is over that bar, and for 2 s once it has held there for
+  0.25 s, its blocks wait to join the 3 s level, so a cry that wavers or dips at first is still
+  heard when it holds (once in that time); and all of a held cry, until it falls back under the
+  level the bar was set from, stays out of the talk level, so a shout (a test shout, a long
+  "aaah") doesn't raise the bar for the next. One counts, then 1.5 s pass, and the sound has
+  been under the bar, before the next; none in the first 1.5 s or while `muted`, and in the
+  first 8 s, with little talk heard yet, all of the 0.25 s must be loud and within 6 dB; a
+  sound that loud out of the blue (the first words out of silence, music starting, a voice
+  suddenly 6 dB louder) can count once before the ear has heard it. The floor is the
+  trade-off: on a microphone ten times quieter than usual (talk around RMS 0.005) a shout only
+  4x over the talk stays under it, while a full shout (about 10x) is heard. The analyser holds
+  0.7 s, so slow frames lose no shout.
+  Known limits, measured by an adversarial tester on made-up sounds and left as they are (a
+  loudness ear can't be perfect, and a stray roar only casts a buff): a shout needs about 0.4 s
+  of sound in all (Settings says "hold a loud shout for about half a second"; a 0.3 s "HEY!"
+  is missed); after a loud held sound the next shout counts only about 3 s later (War Cry's own
+  cooldown is longer); a tone that comes back every 3.5 s or more (an alarm, a phone) can count
+  each time; very animated talk can make a false roar about once a minute or two; a voice that
+  drops 6 dB needs 20-30 s before a 4x shout clears the remembered talk; a strong tremolo or a
+  low growl is often missed; a fast compressor left on in the microphone's chain hides shouts.
+  Measured on real voices (2026-11-18; neither the audio nor the harness is shipped or
+  committed: they sit in the git-ignored `.cache/voice` and `target/tmp/voice_test`): talk
+  read by eight LibriVox readers and a seven-reader LibriVox play (public domain), shouts cut
+  from 40 Freesound previews (CC0 and CC BY 4.0; 61 takes of 0.3-3 s), spliced into the talk at
+  its pauses 6, 10 and 14 dB over the talk's active level. In 75 minutes of talk (56 read
+  straight, 13 clips of 90 s, some over a game bed or a fan) no shout was heard, in Node and,
+  on the clips, through Chromium's real capture of the page (at the readers' level, 0.035
+  RMS; see the independent check below for louder talk). Shouts heard, each alone after
+  20 s of talk (488 a level) or one every ~10 s among talk (64 a level): +14 dB 85% and 83%
+  (before this ear 67% and 64%), +10 dB 69% and 55% (54% and 31%), +6 dB 19% and 6% (8% and
+  5%); through Chromium, one every ~10 s, +14 dB 81-83% (66%) and +10 dB 58% (41%). Held cries
+  do best (80% at +10 dB, 89% at +14), short ones under 0.65 s (39%, 73%) and shouted words
+  (56%, 79%) less well; the bar sits about 9 dB over the talk's level (1.6 times its 90th
+  percentile), so a +10 dB shout from a reader whose loud syllables reach far over her usual
+  level stays under it. An ear that opens in the middle of talk counted a loud word in its
+  first seconds in 1 of 488 such starts (as before; the stricter first 8 s keep it there). A
+  lower bar (1.5 times) hears more shouts alone but makes false roars in the read talk and the
+  made-up checks; so does judging steadiness against a cry's median instead of its peak.
+  An independent check of this ear found where it does make false roars, all rare: on a hot
+  microphone (talk at 0.15 RMS, loud words clipping) one exclamation in the play counts, about
+  once in 50 minutes (the ear before it: none); a loud sound held over a steady music bed that
+  was already playing when the ear opened can keep the talk level from being learned for most
+  of a minute (4 false roars in 80 minutes of talk over such a bed; before: none); and ears that
+  open in the middle of talk count a loud word in the first seconds somewhat more often at loud
+  levels (21 against 9 in 852 starts at talk 0.15). A cap on how long a loud stretch counts as
+  a shout fixed the music-bed case but broke shouts over a bed, so it was left out: more shouts
+  heard was judged worth these rare stray roars (War Cry is a buff).
+  All of these are worth checking with a real microphone and a DualSense.
+  Chrome's own gain control: 52in1 opens the microphone with `audio: true`, so gain control is
+  on, and Chrome won't turn it off on an open track (`applyConstraints` says yes and leaves it
+  on). Measured on Chrome's capture of `scripts/make_voice_wav.py`'s voice, it lifts talk's
+  loudest 20 ms blocks to a shout's level (talk's loudest 1% at 0.22 RMS, a shout's quietest
+  tenth at 0.20; without it 0.10 and 0.16), and the ear heard none of the shouts. So once
+  52in1 has given a stream, the page lets it go and opens the same device again (its
+  `deviceId`) with gain control off, echo cancellation and noise suppression kept (Chrome keeps
+  one processing setup per open device, so 52in1's goes first); if that fails it asks 52in1
+  again. That reopen is the page's only `getUserMedia`, always after `openMicrophone()` has
+  given the microphone. Through 52in1's own hub and Chrome's real capture (`hub_live.mjs
+  --voice`), the ear then heard 6 of 6 shouts and nothing else.
+  `node scripts/shout_check.mjs` runs the ear in Node over made-up sounds (silence then a shout;
+  talk at RMS 0.02, 0.05 and 0.1, with pauses; shouts 4x over each; a quiet microphone; music
+  beds, tunes, accents and choruses; claps, coughs, laughs and breaths; muting; slow frames;
+  on-and-off talk with pauses of 3 to 90 s; the game's sounds in a quiet room; a test shout
+  while it warms up; long "aaah"s; a voice that gets louder; a long cry, then a shout 10 s
+  later, and cries that waver at first, twelve voices each; `--sweep=N` many voices, a rate:
+  talk's drawn-out, stressed syllables come close to a shout, and about one per 20 minutes of
+  talk counts). The game takes the shout (`shout()` returns it and clears it, and drops one
+  older than a second) and, while the player can play (no menu, a game scene with a hero),
+  presses War Cry's slot's button (the same input bit as the pad, the keys or the mouse) for one
+  frame; once War Cry's cooldown starts it shows "Roar!" (`hud.roar`) and tells the page
+  (`shardfallHub.roars` counts them; `shoutsHeard` lists the shouts the page heard, taken or
+  not, and `hearing()` its level and threshold). The row turned off, or `mic` taken back (the
+  page listens to the hub's `change`): the page stops the stream's tracks and disconnects.
+  `pad_check.py --dualsense` plays Kestrel with a stand-in microphone (a tone, loud 0.5 s every
+  4 s) and counts the asks, the shouts and the War Cries; `hub_live.mjs --voice=` plays a
+  made-up voice through Chrome's real capture ("Testing").
+- Natively there is no hub: no motion aim, no speaker, no microphone, no rows.
+
+## A round
+`pav_app::round` (the app's side) and `pav_core::arpg::round` (the game's):
+
+- **No title, no menus.** In a session the page opens straight into the round: the title
+  screen, the pause menu, quitting and the tools are off. The hub's card is shown over the game
+  (`hub:session-goal`, `hub:session-howto`).
+- **The world.** When the hub has said who plays (`info`), the round's world is built: depth 1,
+  a fresh hero per player (seat 0 Wanderer, 1 Kestrel, 2 Ysolde, 3 Wanderer), every level built
+  from the round's seed and its depth alone (`Game::round_seed`), so every copy has the same
+  levels. Then `ready()`, with no key press.
+- **The start.** The world holds still until the hub's clock reaches 0 (a countdown shows), then
+  plays. Before the start a copy only clears its frame: the card covers it, and the hub's test
+  loads up to four copies on one machine, which must all be ready within 20 seconds.
+- **The end.** On `end` the game stops: no input, no sound, nothing sent.
+- **Logic apart from drawing.** The round (the hub's events, the player's input out, the world's
+  ticks, reports) runs every frame and, in the browser, every 50 ms between frames too
+  (`App::tick_round`), so a copy whose drawing falls behind keeps its round and its traffic on
+  time. The browser build waits for animation frames rather than polling once its graphics are
+  up: same-origin frames share one thread, and a polling copy starved the others.
+- **A software GPU.** On a CPU adapter (SwiftShader, lavapipe: the hub's test machines) a round
+  draws at low quality, at a small render scale, with no shadowed lights. Chrome's SwiftShader
+  still takes 0.5-1 s a frame (4-5 s for the first, while it compiles), whatever is switched off:
+  the logic above is what keeps a round right there.
+
+### Moments: "Clear each moment's goal before its time runs out"
+A round of moments is three short moments, each loaded afresh: `info.moment` names one of
+`pav_core::arpg::moments::MOMENTS` (the scene `moment/<id>` in the tools). Each is the Proving
+Grounds with one goal and a fixed hero, the same on every copy (built from the round's seed and
+the moment's name): no portal, no waves of its own, no loot.
+
+| Moment | Verb | Seconds | Goal |
+|---|---|---|---|
+| `pack` | defeat | 25 | Defeat every monster in the pack |
+| `champion` | defeat | 30 | Slay the champion and its guards |
+| `swarm` | survive | 20 | Stay alive while the swarm closes in |
+| `gold` | collect | 20 | Grab every pile of gold before time runs out |
+
+The game decides the outcome in the simulation (`moments::update`): every monster down or every
+pile picked up clears it, a fallen hero fails it (no respawn), and the clock running out clears
+`swarm` and fails the rest. The copy reports `result({ won, time })` once, the moment it is
+decided, then holds the world still; at `time-up` a moment still going is reported as it stands
+(the page reports it itself if the frame is too slow). The HUD shows the goal, the time left as a
+bar, how many are left, and the outcome as a banner; in `gold` each pile has a ring, and an arrow
+on the screen's edge points to piles out of view. Measured with `autoplay` (seeds 1-5), the bot
+clears pack 5 of 5 and champion 3 of 5 and survives the swarm 5 of 5 at 40-100% life;
+`pav_core/tests/moments.rs` walks the gold in under 80% of its time on seeds 1-5.
+
+### Parallel and ghost: "Descend as deep as you can"
+Each copy plays its own round from the same start. Progress about once a second: the score is
+depth x 1000 + kills (`round::score`), the label `session.progress` ("Depth 3, 41 kills") in the
+player's language. At time-up the result (`score`, and the depth and kills as stats).
+
+Ghost: each copy sends its hero's look once (the puppet definition, weapon included) and ten
+times a second where it is and its pose (`PuppetState`, unreliable). The others' heroes are drawn
+where they are, on the same depth, with the seat's colour and the player's name over them. They
+are view objects added to the frame (`Round::ghost_objects`): this copy's world never sees them.
+
+### Shared world: co-op "Clear the depths together", versus "Slay more monsters than the others"
+All players' heroes in one world, run by the host (`pav_app::coop`, `pav_core::arpg::party`):
+
+- **The game.** Besides the game's own hero, `Game::party` holds the other players' heroes, each
+  with its own profile, entity and respawn timer. Their input, casts, pickups, respawns and kill
+  rewards run as the hero's by swapping the member into the hero's place (`with_member`), so every
+  rule written for one hero holds for all. Monsters go for the nearest living hero, with a flow
+  field per hero; the kill counts for whoever made it; every hero gains the experience; drops
+  fall once and go to whoever picks them up. Travel takes the whole party down.
+- **The network.** Players send the host what they do (`in`: their inputs, a few ticks a
+  message). The host runs the world: each tick it takes every seat's input (one that hasn't come
+  repeats the last, with no new presses; it never waits), applies it, and sends the tick's
+  inputs to everyone in bundles (`b`, four ticks each, 15 a second). Every copy runs the same
+  world from the bundles: one browser build, no clock, every random number from the seed, so the
+  worlds stay the same; the host adds a hash of its world every two seconds (`h`) and a copy that
+  differs logs it. Inputs travel quantized and the host applies its own the same way.
+- **Seats.** The first player plays the game's own hero, the others are party members; each copy
+  shows its own hero (`Sim::viewer`, outside the shared state). A host with no player of its own
+  (the hub's server) runs the world and draws little.
+- **Leaving and the end.** The host marks a player's leaving in the bundle (their hero leaves at
+  that tick on every copy). The host finishes the round: at time-up, or when the party reaches
+  depth 4 (`coop::GOAL_DEPTH`). The hub says how the round plays (`info.play`): in co-op every
+  player shares one place in the standings and `won` says whether the party got deep enough; in
+  versus the standings go by kills, most first. The kills are the scores either way.
+
+## Testing
+`pav_core/tests/coop.rs` checks the party (each hero by its own input, a member's casts and
+respawn, the same inputs giving the same world). The hub's harness plays the hub around the page:
+
+```bash
+mkdir -p .cache/harness && cd .cache/harness
+for f in harness.html bridge.js round.js; do curl -fsSO https://52in1.com/lib/hub/$f; done
+cp ../../target/hub/pages/shardfall.html . && python3 -m http.server 8765
+```
+
+then open `http://localhost:8765/harness.html?game=shardfall.html&players=2&auto=1` with
+`&mode=parallel`, `&mode=ghost`, `&mode=shared-world&how=co-op`, `&mode=shared-world&how=versus`
+or `&mode=moments` (`&moment=pack,gold,swarm` picks the moments), and the hub's own cases
+(`players=4&latency=150&jitter=50&loss=5`, `scenario=host-leave`, `players=2&scenario=server`)
+in Chromium with WebGPU; it passes when `window.__hubCheck.pass` is true. Headless, Chromium
+needs `--enable-unsafe-webgpu --enable-features=Vulkan --use-vulkan=swiftshader
+--use-angle=swiftshader`.
+
+In 52in1's own hub (its Wall, Settings, frame host and companion, as its settings test serves
+them) with a stand-in DualSense for WebHID, `scripts/hub_live.mjs` plays Shardfall as a player
+would and records what the hub sends the controller: the light bar's colours and the right
+trigger's modes as HID reports, the rumbles, the right stick with Motion aim on (the hub turns it
+only while the game doesn't read `gyro` itself), the touchpad, and the frame's permissions and
+the game's asks for the microphone and the speaker before and after 52in1 allows them. Setup:
+
+```bash
+git clone -q --filter=blob:none --no-checkout --depth 1 https://github.com/michaelcrosato/52in1.git target/hubtest/52in1
+cd target/hubtest/52in1 && git sparse-checkout init --no-cone
+printf '/lib/\n/assets/\n/cloudflare/\n/scripts/*.mjs\n/scripts/lib/\n/*.html\n/*.json\n/*.js\n/session/\n/world/\n/friends/\n/game-night/\n/couch/\n' > .git/info/sparse-checkout
+git checkout -q main && mkdir -p data games covers/shardfall
+```
+
+then write `data/games.json` with Shardfall's entry from `https://52in1.com/data/games.json`
+(`path` and its build's `path` set to `/games/shardfall-v3.html`), copy the page there, install
+Node's Playwright 1.63 in a folder of its own, and from that folder run `node
+.../scripts/hub_live.mjs target/hubtest/52in1 OUT_DIR` (OUT_DIR/hub_live.json).
+
+Shout to roar through Chrome's real microphone path: give hub_live a voice to hear.
+
+```bash
+python3 -I scripts/make_voice_wav.py target/hubtest/voice.wav   # 40 s: talk, five shouts 4x louder, quiet spells
+node scripts/shout_check.mjs --wav=target/hubtest/voice.wav      # the page's ear on it, without a browser
+# then from Playwright's folder, as above (the WAV by its full path):
+node .../scripts/hub_live.mjs .../target/hubtest/52in1 OUT_DIR --voice=.../target/hubtest/voice.wav
+```
+
+The WAV maker prints the shouts' times and writes them to `voice.json` beside the WAV. With
+`--voice`, Chromium's fake microphone plays the file in a loop (`--use-file-for-fake-audio-capture`,
+beside `--use-fake-device-for-media-stream`), so 52in1's `openMicrophone()` hands the game that
+voice through Chrome's capture and audio processing. Step 6 plays on until the stream has run the
+recording through, and `voice` in hub_live.json holds the shouts the game took
+(`shouts_detected`, their times since the stream came), the ones the page heard
+(`page_heard_s`, since it began listening: frames are slow headless, and a shout the game takes
+more than a second late is dropped), its level and threshold (`hearing`), and how they
+line up with the recording's (`match`: due, matched, missed, stray; `match_best_offset` if the
+file didn't start with the stream). The hero is the Wanderer, without War Cry: the test measures
+hearing, not roaring.
+
+Real sessions: `scripts/hub_session.mjs` (same checkout and folder) plays one round of each mode
+the page declares through the hub's own session page, lobby, card, round coordinator, bridge and
+results, with two players: two tabs on the local transport, and two browser contexts over the
+real WebRTC mesh (`--relay=co-op,ghost`, the script standing in for the night's relay). It
+records what each copy saw, the game traffic between them and the hub's standings
+(`OUT_DIR/hub_session.json`). Two things it found about the hub, not the game: a seat whose only
+WebGPU adapter is a fallback one (SwiftShader, headless) is dealt no `hub:webgpu required` game,
+so the script tells the hub page its adapter is real; and the live wall's entry for Shardfall
+carries no `multiplayer` or `moments` fields, so the live hub deals only shared-world co-op until
+it scans a new page's `hub:*` tags (the script serves the entry as a scan would write it).
+
+## The package
+`scripts/hub-package.sh --model NAME --effort LEVEL` builds the page, puts it in
+`target/hub/package/games/shardfall.html`, takes the three screenshots with
+`scripts/hub_covers.py` (`covers/shardfall/0.jpg` the opening view on the plaza, `1.jpg` the Proving Grounds,
+`2.jpg` a descent level: 640 x 480 baseline JPEG at quality 58, from a 960 x 720 window at scale
+2/3) and runs the hub's checker on the folder. The package is handed over, not committed (it
+holds the build and its images); importing it into the hub is the hub's step (`pnpm ingest`).
+The wall holds Shardfall since the first package (2026-11-13 the checker found it there), so a
+new package is a new build: `--build v2` (then v3...) names the page `shardfall-v2.html`, which
+the checker files under the same slug, `shardfall`.

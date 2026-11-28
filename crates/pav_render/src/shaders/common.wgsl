@@ -21,7 +21,7 @@ struct Globals {
     viewport: vec4<f32>,     // w, h, 1/w, 1/h
     fog: vec4<f32>,          // rgb colour, w = enabled
     fog2: vec4<f32>,         // x,y centre (xz), z start, w end
-    cut3: vec4<f32>,         // x front cut distance, y front cut on
+    cut3: vec4<f32>,         // x front cut distance, y front cut on, z the front cut and fade keep what is below this height (the ground)
     wind: vec4<f32>,         // xy direction (world x, z), z strength, w gust speed
     push: vec4<f32>,         // xyz the pusher's feet (grass bends away), w radius (0 = none)
     fog3: vec4<f32>,         // x 1 = fog along the view ray, y height falloff (1/m), z base height, w sun glow

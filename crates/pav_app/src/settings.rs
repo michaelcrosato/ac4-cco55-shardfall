@@ -38,12 +38,23 @@ pub struct Settings {
     /// (`--kiosk`, `?kiosk=1`).
     #[serde(skip)]
     pub kiosk: bool,
+    /// The language asked for: the address's `?lang=`, `--lang CODE` or `lang` in
+    /// shardfall.toml ("" = the saved choice, then the system's languages).
+    pub lang: String,
+    /// A plain start with no game that has a front end: the splash, then the pavilion's plaza,
+    /// where Shardfall and the tools are places.
+    #[serde(skip)]
+    pub splash: bool,
 }
 
 /// The start scene when none is named: the first game with a front end (its title screen),
-/// else Shardfall's town.
+/// else the pavilion's plaza (`world`, after the splash).
 fn default_scene() -> String {
-    pav_core::games::all().into_iter().find(|g| g.front_end.is_some()).map(|g| g.key.to_string()).unwrap_or_else(|| "town".into())
+    pav_core::games::all()
+        .into_iter()
+        .find(|g| g.front_end.is_some())
+        .map(|g| g.key.to_string())
+        .unwrap_or_else(|| "world".into())
 }
 
 impl Default for Settings {
@@ -66,6 +77,8 @@ impl Default for Settings {
             pad_script: String::new(),
             dev: false,
             kiosk: false,
+            lang: String::new(),
+            splash: false,
         }
     }
 }
@@ -86,6 +99,9 @@ impl Settings {
             if let Some(r) = p.get("scene").filter(|r| !r.is_empty()) {
                 s.scene = r;
             }
+            if let Some(v) = p.get("lang").filter(|v| !v.is_empty()) {
+                s.lang = v;
+            }
             if let Some(v) = p.get("seed").and_then(|v| v.parse().ok()) {
                 s.seed = v;
             }
@@ -102,8 +118,10 @@ impl Settings {
             s.scene = "empty".into();
         }
         if s.scene.is_empty() {
-            // The game's title screen (or Shardfall's town); the engine's pavilion is `world`.
+            // The game's title screen; with no game that has a front end, the pavilion's plaza
+            // (Shardfall through its rift, the tools around the fountain) after the splash.
             s.scene = default_scene();
+            s.splash = s.scene == "world";
         }
         (s, "page address (?room=NAME&seed=N)".into())
     }
@@ -168,6 +186,7 @@ impl Settings {
                 "--scene" => s.scene = it.next().cloned().unwrap_or(s.scene),
                 "--room" => s.scene = it.next().map(|r| format!("world/{r}")).unwrap_or(s.scene),
                 "--seed" => s.seed = it.next().and_then(|v| v.parse().ok()).unwrap_or(s.seed),
+                "--lang" => s.lang = it.next().cloned().unwrap_or_default(),
                 "--pad-script" => s.pad_script = it.next().cloned().unwrap_or_default(),
                 "--no-vsync" => s.vsync = false,
                 "--vsync" => s.vsync = true,
@@ -190,8 +209,10 @@ impl Settings {
             }
         }
         if s.scene.is_empty() {
-            // The game's title screen (or Shardfall's town); the engine's pavilion is `world`.
+            // The game's title screen; with no game that has a front end, the pavilion's plaza
+            // (Shardfall through its rift, the tools around the fountain) after the splash.
             s.scene = default_scene();
+            s.splash = s.scene == "world";
         }
         (s, note)
     }
@@ -213,6 +234,7 @@ fn toml_from_str(t: &str) -> Result<Settings, String> {
             "fullscreen" => s.fullscreen = v == "true",
             "start_room" if !v.is_empty() => s.scene = format!("world/{v}"),
             "seed" => s.seed = v.parse().map_err(|_| "bad seed")?,
+            "lang" => s.lang = v.into(),
             "bridge" => s.bridge = v.into(),
             _ => {}
         }

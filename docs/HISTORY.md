@@ -5,6 +5,1085 @@ way. Search it when you need the background on something; don't read it whole. T
 state is `docs/PROGRESS.md`. The engine milestones (M1–M10) are in the middle of this file and
 Shardfall's (G1–G6) at the end.
 
+## The map only where there is one (v10); v9 under a stand-in DualSense, a voice, WebKit — 2026-11-19
+
+After v9 went on the wall, the checks that stand in for hardware ran again on it. In 52in1's own hub
+at its newest main (`hub_live.mjs` with `--voice`): the light bar's colours and the right trigger's
+weapon mode reached the stand-in DualSense as HID reports, with rumbles; the game reads the gyro
+itself, so the hub leaves the right stick alone; nothing asked for the microphone before 52in1
+allowed it, then `openMicrophone` once and the speaker once; leaving gave the trigger back (mode
+0x05) and the light bar; and the voice recording's shouts were all heard (6 due over a loop and a
+bit, 6 matched, none missed, none stray). Its first run logged 70 404s: the test checkout, moved to
+52in1's newest main, had lost Shardfall's covers, which the wall asks for again and again; with them
+back the run had none. `pad_check.py --dualsense` on the one-file page: 48 bursts, 47 shouts, 3 War
+Cries, one `openMicrophone`, no `getUserMedia`, 294 gyro reads, the level and potion cues from the
+speaker, no page errors.
+
+WebKit 26.6 (Playwright's, with the iPhone 17 Pro profiles upright and sideways) has no
+`navigator.gpu` on Linux, so the game shows its notice ("needs WebGPU ... Safari (iOS 26 or
+later)"), laid out for both, with no page errors. Real iOS Safari 26 has WebGPU; only an iPhone can
+show the game there.
+
+Found on the way: the touchpad's press (and D-pad left, and M) toggles the big map, which only a
+descent level draws, yet the bottom prompts offered "Map" in town and the Proving Grounds, the press
+did nothing visible there, and the flag it flipped opened the big map by itself on the next level.
+Now the prompt shows only on a level (`hint_prompts` takes `map`), the keys and the pad toggle it
+only there (`App::has_map`), and the flag is cleared wherever there is no level. Touch already did
+this (its map button shows only on a level). A test checks the prompt for the pad and for keys and
+mouse.
+
+The fix went onto 52in1 as v10 the same way v9 did (52in1 commit b7992edb): the session harness
+passed all 21 runs on import, check-pages, hub-check --draws-only, the fill check (with WebGPU on)
+fills wide, ultra-wide and square, v9's translations carried in with no line added or changed, the
+game's date kept, a Fixes line in PATCH-NOTES, 52in1's 752 tests. The package's own frames show the
+fix: no "Map" in the Proving Grounds, "Map" on level 6.
+
+## On 52in1's wall: build v9 replaces v8; the final build checked in the browser — 2026-11-19
+
+The build from #104 (main `07e9f9b`) went through the browser checks first, on the one-file page:
+`pad_check.py` (the pause menu on a pad: Resume, a step down, Settings with PlayStation glyphs),
+`touch_check.py` (a phone upright and sideways: the touch card swiped away, two fingers, the bag
+and its tabs to the tree, a window flicked shut, the menu and a flick; the Proving Grounds played
+hands off, a melee hero's auto-attack reaching wave 2 and a ranged hero's auto-fire wave 4) and
+`tree_browser_slow.py` (R1 lands on the tree's canvas; the stick zooms). No page errors.
+
+Then onto the live wall by 52in1's procedure (`docs/adding-a-game.md`), as v8 was: v8 removed,
+`hub-package.sh --build v9` (catalogue checker: 124 checks), v8's nine languages carried into the
+page with 52in1's own helpers (`gameBlocks`, `withTranslations`), `pnpm ingest` with SwiftShader's
+WebGPU (its session harness: may be dealt, every run passing: parallel 1-2, ghost 2-4, shared-world
+co-op 2-4 and its server, versus 2-4, moments 1-2, the host leaving, alone), v8's date kept, the
+package's frames as the strip, check-pages, hub-check --draws-only, the one new line
+(`tree.reset.confirm`) and Arabic's six missing `float.xp` forms translated with Haiku 5.5 medium
+($0.014), 52in1's 752 tests, today's PATCH-NOTES line for Shardfall widened rather than a second
+one, pushed to its main (commit 8bdc6285: its Workers Builds check passed, 52in1.com serves the page
+with only the hub's companion script added to its head, and v8's address is gone). `fill.mjs` hides
+`navigator.gpu`; a local, uncommitted copy that leaves it on, given the SwiftShader flags, finds the
+game fills the window wide, ultra-wide and square. An earlier try at this import, under load from
+other sessions' browsers, timed out in the three-player versus run and was discarded; this one ran
+with the machine quieter.
+
+Not checkable here, left for the user's hardware: a physical DualSense (light bar, adaptive
+triggers, haptics, touchpad, gyro, speaker), a real microphone for the shout, and iOS Safari
+(WebKit with an iPhone profile is the closest; the build needs WebGPU).
+
+## Review of #103: where the pad lands on the tree and beside it, its first press, drags — 2026-11-19
+
+#103 merged without a review. Twelve rounds of independent review followed, each with two to
+four reviewers on different lenses, every finding put to two skeptics who tried to refute it,
+most with harnesses driving the real `GameUi` and `PadNav`. They upheld 4, 5, 4, 1, 2, 1, 1, 4,
+4, 2, 6, then 1 findings: the last a pick among the list's own stops that round eleven took
+from the one best step anywhere (the pause menu beside a station guide skipped its visible rows). Some were older defects in the code touched; some came from the previous round's
+fixes, which added flags (`alone`, then `returning`) to decide when the tree may ask. The final
+rules are simpler:
+- **Who decides where the pad lands** (`padnav::FOCUS`): `GameUi` clears the request at the start
+  of each pass, and the panels ask again as they draw. The tree asks for its canvas, whatever the
+  device, unless a panel drawn before it asked this pass, and not while a mastery's options are
+  up. The Skills window's chooser asks for a card, and the Skills window for the row it was
+  opened from, while the chooser is up and through the frame after it closes (`chose`, then no
+  more). They are drawn first, so they win. The bag and the sheet never ask, so beside them, or
+  beside an idle Skills window, the canvas gets the pad. A request for something another window
+  hides lands the pad on the canvas of the window on top there, a Skills row under the tree on
+  its canvas, and never on a button over it: in round six, at the menu's Large size, the
+  "smallest item there" was Reset all. Found:
+  - With the keys' P then K, the tree's request, written last, overrode the chooser's. It opened
+    on its first card and went back to the wrong row (#103's regression).
+  - P then a pad started on the Bag tab: the tree asked only once a pad was in hand.
+  - With I then P, a pad landed on the bag's slots hidden under the tree.
+  - After a mastery's options closed beside another panel, the pad left the tree; beside a
+    Skills window whose chooser had been used once, the row's standing request took it (round
+    four), even to a row hidden under the tree, where Cross clicked a node nobody aimed at.
+- **Covered items** (`padnav::shown`): an item another window covers at all nine sample points
+  (its middle, corners and edges) is neither a stop nor a landing place. Two panels the keys
+  opened can overlap, and the ring sat on hidden bag slots or Skills rows while Cross clicked the
+  window on top. A big canvas whose middle a window covers still counts, by its edges. The item
+  the pad is on stays its own while something passes over it: in round five a toast (the Field
+  guide's "copied") over the ringed phrase sent the pad to the row's go-there link, so the next
+  Cross teleported.
+- **A mastery's options** are a Foreground popup, as the skill chooser is. The D-pad used to step
+  out of them to the tree's Reset all, where Cross refunded every node for gold. They ask for the
+  option chosen, else the first free one.
+- **Back on a canvas** (`PadNav::canvas_at`): when a dialog over it closes, the pad returns to the
+  point it left (the mastery node), if the canvas's rect is unchanged. A rescale (the UI's size,
+  a turned phone) moves the nodes, so then it goes to the middle.
+- **Picking up the pad:** its first frame's presses only show where it is (`PadNav::seen`), and
+  the next press acts. On the tree it starts where the mouse points. The pad's view can differ
+  from the mouse's (a clamped zoom, the prompt row for the help line), and the first Cross used
+  to take or refund a node the player wasn't looking at. The rule also stops a Cross still held as
+  a menu comes up (the one that opened a vendor) from clicking its first item.
+- **The pointer follows its item:** on an ordinary item the pad's pointer is the middle of what
+  shows of it (its clipped rect) as drawn now. Picking up the pad swaps the panels' key prompts
+  for glyphs, so the Skills window (anchored at the bottom) changed height and its rows moved
+  32 pt. The pointer stayed where the row had been, and Cross clicked the gap or the next row.
+  The harness showed it once it drew with the game's own style (`game_style`): the bare egui
+  sizes had hidden it.
+- **Lists on a pad** (rounds seven and eight). The right stick scrolls under a still pointer, as
+  a mouse wheel does, and the ring is on whatever row shows under it. Over text or locked cards it
+  stays on its row while that shows, then the pointer drifts on with no ring (`drifting`), never
+  dropping to the window's first item. The stick's scroll goes to egui as a touchpad's
+  (`TouchPhase` Start, Move, End), which egui applies at once: as a mouse wheel's it glided on
+  after the stick let go, and the ring's row carried the pointer out of the list.
+  - A list scrolls before the pad leaves it. A list's view is read from its scroll bar (egui
+    senses it for clicks and drags while a list overflows: a thin strip down the view's right
+    edge, as tall as the view), its left edge from its rows; a row scrolled out of sight has
+    egui's clipped rect empty, its near side on the view's edge. From the item, or the drifting
+    pointer, inside a view, the rows past its edge the way the D-pad goes are stops, scored as any
+    step is, together with what shows inside the view; only when the list has nothing more that
+    way does the pad leave it for anything outside (the stash's Sort under it, a title bar, the
+    bag beside the stash, the pause menu beside a guide), however much text lies between (the
+    station guide's sections, more than a screen apart).
+    A screen may ask for a row out of sight (the skill chooser's card for a skill near the end).
+  - Found on the way (rounds ten and eleven): rows scrolled up behind the portal's place buttons
+    took the pad from them (reopened still scrolled, Down from Arena skipped Lab); rows a screen
+    away were never stops; guesses at a list's extent by lining rows up let the bag beside the
+    stash win, missed a lone last card in another column and copy buttons at odd places, read a
+    window taller than the screen (the bag at Large) as a list, and found nothing while drifting.
+    The scroll bar's view ends the guessing. Landing on a row that
+    shows in part or not at all asks egui to scroll it into view: egui centres it in its own
+    list (AccessKit's ScrollIntoView, as a screen reader asks), so the rows either side show and
+    the D-pad walks a whole list both ways. My first reveal guessed a margin of 6 pt, the game's
+    own row spacing, and left the next row at 0 pt: the D-pad stopped at the sixth waypoint and
+    Up left the list (round nine). The scroll tests now draw with `game_style`.
+  - egui lays a list out where it has scrolled a pass late (a row seen showing can be gone a frame
+    later): the scroll counts as going on for two frames after the stick lets go (`settling`),
+    and a row being scrolled into view keeps the pad for a few frames (`revealing`). A short
+    flick had left the ring on the title bar's collapse arrow that way.
+  - Found: in the stash and the portal's waypoints the stick stalled after 23-35 pt with the ring
+    on a hidden row. In the Field guide a push carried the ring out and onto the title bar's
+    collapse arrow. Over locked skill cards the ring stayed on a card that scrolled away. And the
+    D-pad stepped onto hidden waypoints, where Cross travelled somewhere unseen.
+- **Reset all asks first** (`tree.reset.confirm`): the first press says "Again to reset all
+  (N gold)", and a second within 4 s refunds every node; on every device. Two rounds found a way
+  for the pad to land on it by accident.
+- **Drags** (`PadNav::grabbed`): a press made on a canvas is held until the button comes up,
+  wherever the pointer has gone. A drag that crossed onto a tab never let go, and crossing a tab
+  no longer lands on it.
+- **Shift:** `release()` lets go of Triangle wherever the pad was. A held Shift stuck in egui and
+  made a later tree click take a whole path.
+- **Tests**, each failing on the code before: `padnav` (a drag lets go; back to the node; a
+  rescaled canvas; the mouse's point; Shift; the first press only shows the pad; a covered item
+  is stepped over; a toast leaves the pad where it is; the right stick scrolls a list to its end
+  and back, and Cross takes the ringed row; short flicks reach the end and back; scrolling past
+  text and locked rows; the D-pad walks a list down, and back up from its end, each row scrolled
+  into view; a screen asking for a row out of sight gets it in view; no flick of 3-8 frames ends
+  on a title bar; rows behind the place buttons never take the pad from them; a list running past
+  the screen; across a screen of text and back; a list before the button under it; a list beside
+  another window; Up while drifting goes to a list row; a lone last card in another column; a
+  window taller than the screen keeps the pad on it; a list walks its visible rows whatever the
+  window beside it offers), and an `OnPad`
+  harness in `pav_tools/tests/game_ui.rs` that drives the real `GameUi` with the real `PadNav` in
+  the app's order:
+  - the chooser beside the tree keeps its place;
+  - P then a pad lands on the canvas;
+  - with I then P, the pad lands on the canvas, stays in a mastery's options and comes back to
+    the node;
+  - after the chooser was used, K then P, a mastery's options closed: back on the node;
+  - the chooser closed with the tree opened over its row: the pad on the tree's canvas, for
+    each of three rows at both the Medium and the Large size, and its next Cross refunds nothing;
+  - Reset all asks before it refunds.
+
+  The harness now draws with the game's style and can take a screen size.
+
+  `TreeUi::show_mastery` opens the options for tests.
+
+## The passive tree on a pad in the browser starts on the tree — 2026-11-18
+
+Checked in the browser build (Chromium, WebGPU on SwiftShader, a pad in the standard mapping at
+1920x1080): turning to the passive tree with R1 put the pad's ring on the "Bag" tab above it, so
+the right stick moved focus instead of zooming (natively it zoomed). A pad picked up fresh with
+nothing under the mouse started at the first item, the tab, and ignored the screen's request.
+- **Fix:** the tree asks for its canvas (`padnav::FOCUS`) while a pad is in hand and no
+  mastery's options are up, and `padnav` honours a request for a canvas even when the pad is
+  picked up fresh (a button's request still waits, as before, so the mouse's place wins).
+  Test: `padnav::canvas_focus_tests`.
+- **Checked:** in the browser the stick now zooms out to the farthest rings and back; on a phone
+  held upright, two-finger pinches reach the same farthest view. 52in1's `fill.mjs`, run on a
+  local copy that leaves `navigator.gpu` in place, grades Shardfall "fills" at 16:9, 21:9 and
+  4:3.
+
+## On 52in1's wall: build v8 replaces v2 — 2026-11-18
+
+At the user's word, the build was brought onto the live wall by 52in1's own procedure
+(`docs/adding-a-game.md` in its repository): v2 removed, the v8 package imported (`pnpm ingest`,
+its session harness at the door: may be dealt), v2's date kept, the package's three frames as
+the strip, the game's 1,842 lines translated into the hub's nine languages with Haiku 5.5
+medium ($0.85) and its description and controls with Sonnet 5.5 medium ($0.13), check-pages,
+hub-check --draws-only, 52in1's 745 tests, a PATCH-NOTES line, pushed to its main (commit
+d49d055a). The wall's tests caught a real gap: a game that plays in shared-world sessions must
+carry `co-op` or `versus` among its tags, and #89 had swapped `co-op` out for `gamepad` and
+`touch`; `web/hub.json` now has `action-rpg, loot, co-op, gamepad, touch` (five at most, so
+`procedural` went). `fill.mjs` can't measure a WebGPU-only game: it hides `navigator.gpu` on
+purpose, so it sees the "needs WebGPU" notice.
+
+## The hero's panels as tabs: a phone reaches the sheet, the skills and the tree — 2026-11-18
+
+Found while checking the passive tree on a phone: a touch screen could open only the bag (its
+button); the character sheet, the Skills window and the passive tree had no way in (a pad turns
+panels with L1/R1 or the touchpad, keys have C, K and P). A touch-only player could not spend
+passive points or change skills.
+- **Tabs** (`arpg_items::panel_tabs`): along the top of the bag, the character sheet, the Skills
+  window and the tree, "Bag · Hero · Skills · Passives", the points to spend on the tree's tab
+  in gold. A click or a tap turns to another (egui's temp data carries the request to
+  `GameUi::ui`); every device gets them, so the screens stay the same (a pad reaches them with
+  the D-pad too, and L1/R1 still turn). The bag shows none beside a shop or a stash; the tree
+  shows none on a short touch screen (a phone held sideways), where its canvas needs the height
+  and its X and the bag's tabs lead everywhere.
+- **Checked:** `pav_tools/tests/game_ui.rs` (a phone: the bag's Passives tab opens the tree, the
+  tree's Hero tab the sheet); `touch_check.py` in the browser, upright and sideways (the bag's
+  Passives tab opens the tree; upright its Bag tab comes back); captures at 1080p on a pad.
+  The game UI tests now take a lock: the device whose glyphs are drawn is the process's, and a
+  test on a phone raced one reading the keyboard's.
+
+## The shout ear on real voices, the tree's farthest view, auto-fire for a ranged hero — 2026-11-18
+
+Two more workflows (a real-voice tester, a tuner and its independent check; a tree implementer,
+a follow-up and reviewers: 8 agents, about 1.8M subagent tokens), then fixes and checks here:
+- **The ear on real voices** (`docs/AI_HUB.md`, the microphone's Known limits): eight LibriVox
+  readers and a LibriVox play (public domain) for talk, 61 shouts cut from 40 Freesound previews
+  (CC0, CC BY 4.0), spliced in and played in Node and through Chromium's real capture; the
+  audio and the harness stay in the git-ignored `.cache/voice` and `target/tmp/voice_test`. The
+  ear before missed too many real shouts (+10 dB over the talker: 54% alone, 31% one every 10 s)
+  though it never fired on real talk. Tuned: voicing 0.4 (rough voices), a cry judged against
+  the bar it began at and kept out of the remembered talk (a shout no longer raises the bar for
+  the next), one dip allowed, 8 dB of steadiness, a stricter first 8 s. Now +10 dB 69% alone and
+  55% in sequence, +14 dB 85% and 83% (Chromium: 58% and 81% in sequence); `shout_check.mjs`
+  80/80; no false shout in 75 minutes of real talk at the readers' level. Its independent check
+  found rare false roars (a hot microphone, about one in 50 minutes; talk over a music bed that
+  was playing when the ear opened; loud first words just after it opens): written down and left
+  (a cap on a loud stretch's length fixed one and broke shouts over a bed). A stray roar casts a
+  buff; a missed one makes the feature feel broken.
+- **The passive tree's farthest view** (`arpg_tree.rs`): on a pad or a finger the view stops at
+  the hero's rings: the main tree and, per sector wedge, the Astral rings out to one past the
+  deepest the hero reached there, framed to fit; farther rings are faint outlines (the mouse
+  keeps the whole endless field). Panning reaches every node the hero could take with their
+  points, and a phone can drag its lowest nodes above the tap panel. Review fixes: near rings
+  per wedge (one spoke deep no longer brings back every wedge's star rows); framed by what is
+  near; the farthest fitted view centres on what is near (a sideways phone, a hero deep in one
+  wedge).
+- **Auto-fire for a ranged hero, live:** `touch_check.py` plays Ysolde with Fireball as her
+  first skill hands-off in the Proving Grounds: auto-attack fires Fireballs at the nearest foes
+  (explosions, a Fireball in flight, mana spent, the wave from 6 to 3). Auto-fire stays touch's:
+  the standard says assists make up for touch and must not change pad or keys.
+- Checked: tests 497 passed; clippy native and wasm32; fmt; `hub_live.mjs --voice` in 52in1's
+  own hub (6/6 shouts, none stray; no microphone before it is allowed); `pad_check.py
+  --dualsense` (41 shouts heard, 3 War Cries, 229 gyro reads, the speaker's cues, no
+  `getUserMedia`); the tree's farthest view on a pad and a sideways phone for a hero deep in
+  Fury's wedge.
+
+## A shout heard through Chrome's own capture, the tree's overview, menus flicked away — 2026-11-18
+
+The standard's open points that could still be closed here, by two workflows (implementers in
+worktrees with two reviewers each, then a fixer and an adversarial tester for the shout ear over
+two rounds: 10 agents, about 2.3M subagent tokens) and checks run here:
+- **The shout ear** (`<script id="shout-detector">` in `web/index.html`, `scripts/shout_check.mjs`):
+  the fixed "RMS 0.15" guess became an ear that weighs 20 ms blocks against both the room now
+  (3 s) and this player's remembered talk (15 s of voiced blocks), and asks a shout to be loud
+  (over 1.6 times the louder, and over 0.05 RMS), voiced (a pitch 70-500 Hz) and steady for
+  0.25 s. 78 made-up cases pass (talk at three levels with pauses, a quiet microphone, music,
+  coughs, laughs, breaths, the game's own sounds, muting, slow frames); shouts 4x over talk are
+  caught 200/200. An adversary's second round still found limits (a shout needs about 0.4 s,
+  about 3 s between loud sounds, a recurring tone can count, animated talk a stray roar every
+  minute or two): left as they are and written down (`docs/AI_HUB.md`); Settings now says "hold
+  a loud shout for about half a second".
+- **Chrome's gain control** (found by `hub_live.mjs --voice`, which plays
+  `scripts/make_voice_wav.py`'s voice through Chromium's real capture): 52in1 opens the
+  microphone with `audio: true`, gain control on, and Chrome won't turn it off on an open track.
+  It lifted talk's loudest blocks to a shout's level (0.22 against 0.20), and the ear heard 0 of
+  6 shouts. The page now lets 52in1's stream go and opens the same device again with gain
+  control off (echo cancellation and noise suppression kept); the ear then heard 6 of 6 shouts
+  and nothing else, through 52in1's own hub. That reopen is the page's only `getUserMedia`,
+  always after `openMicrophone()`.
+- **The passive tree's overview** (`arpg_tree.rs`): level of detail by zoom. At the opening
+  zoom and closer nothing changed (captures byte-identical); zoomed out, the start, notables,
+  keystones, masteries, skill upgrades, the allocation, takeable nodes and search hits keep full
+  strength, ordinary minor nodes shrink to faint dots, the Astral rings fade to their stars, and
+  sector names (beside their roads, not on them: a review fix) mark the regions. The D-pad snaps
+  only to nodes drawn big enough; the card still names any node under the pointer. The `ui`
+  tool takes `tree_zoom=`. Search hits are kept per language and tree data (a review fix).
+- **Menus and notices swipe away, live:** `touch_check.py` now also opens the pause menu with its
+  button and flicks it closed, upright and sideways (no button under the finger clicked); with
+  the touch card swiped away and the bag flicked closed. Aim assist and auto-attack: their
+  touch tests pass (`touch::assist_tests`, `auto_attack_strikes_the_nearest_foe_in_reach`).
+- Checked: `pad_check.py --dualsense` (47 shouts heard, 3 War Cries, 244 gyro reads, the
+  speaker's cues, no `getUserMedia`); `hub_live.mjs --voice` in 52in1's own hub (6/6 shouts, the
+  light bar and trigger reports, no microphone before it is allowed); tests 491 passed;
+  `shout_check.mjs` 78/78; clippy native and wasm32.
+- Still only a physical DualSense and a real voice can say how the gyro feels, how the speaker's
+  cues sound and whether a real shout clears the ear; 52in1's live listing shows Shardfall's
+  online modes once it ingests the new page (the hub's step).
+
+## Shout to roar, auto-fire at foes, and Shardfall in real 52in1 sessions — 2026-11-17
+
+The standard's last open items, built by a workflow (a mic implementer in a worktree with two
+reviewers, and a session tester: 4 agents, about 0.9M subagent tokens), then fixed and checked:
+- **The microphone, offered through 52in1's permission** (`pav_app::voice`, the page's
+  `shardfallHub.shout`): Shout to roar. While 52in1 allows the microphone (`mic`) and the
+  setting is on (its default then), a loud shout (RMS 0.15 for 0.12 s, then 1.5 s of rest) casts
+  War Cry when it is on the bar and can be cast; the bar's button works as ever. Settings shows
+  the row in 52in1 only: greyed with a line saying where 52in1 allows the microphone, or (with
+  `micLater`) to open the game again; muted, it says so and hears nothing. The page asks
+  `openMicrophone()` (never `getUserMedia`), only in a Shardfall scene with a hero (review fix:
+  it opened on the plaza too), stops the tracks when off, and asks again when a microphone goes
+  away (a DualSense unplugged; review fix). A shout presses War Cry again each frame for up to
+  0.7 s until it goes off (review fix: one frame was lost mid-swing), and Blood Magic heroes
+  (no mana) roar too (review fix). `hub:dualsense` adds `microphone`.
+- **Auto-fire at foes** (touch, the blaster rooms): the blaster fires by itself only while
+  something shootable is within 16 m (`Sim::foe_near`, `HudFrame::foe_near`); none near, it
+  holds fire (it fired all the time before).
+- **No controls guide in a 52in1 round:** the 25 s guide covered the life orb for most of a
+  moment (each moment is a fresh page); the hub's card has said how to play.
+- **Real 52in1 sessions** (`scripts/hub_session.mjs`, `docs/AI_HUB.md` "Testing"): two players
+  through the hub's own session page, lobby, card, round coordinator, bridge and results. On the
+  final build every round played to "finished", both copies loaded, each saw its mode, no errors:
+  parallel, ghost (430/441 messages), shared-world co-op (478/469), versus (479/478) and moments
+  on the local transport, and co-op (475/476) and ghost (425/422) over the real WebRTC mesh.
+  Moments: the session bot (0.3-4 frames a second here) missed them, but the game's own bot
+  clears champion, swarm and pack on seeds 1-3 without dying (`autoplay`).
+- **Checked live:** in 52in1's own hub (`hub_live.mjs`) the frame has no microphone until it is
+  allowed, the game asks nothing before, and once allowed asks `openMicrophone` once (and the
+  speaker once); `pad_check.py --dualsense` (Kestrel, War Cry on her fifth button, L1): 49 bursts, 48 shouts heard,
+  3 War Cries (the cooldown holds the rest), one `openMicrophone`, no `getUserMedia`, 259 gyro
+  reads, the level and potion cues from the speaker. `touch_check.py`, upright and sideways: the
+  "Playing by touch" card swiped away, two thumbs at once, the bag fitted and flicked away; in
+  the Proving Grounds one tap and 50 s hands-off took the hero from level 2 to 3 through two
+  waves (auto-attack). The touch use button by Hilda ("Trade") upright and sideways (`ui`).
+  Tests of pav_core, pav_ui, pav_app, pav_tools: 487 passed; clippy native and wasm32.
+- Not testable here: a physical DualSense (the gyro's feel, the speaker cues' sound, a real
+  shout's loudness against the threshold) and real iOS Safari.
+
+## Gears, the DualSense's motion and speaker, screens for the sofa, and 52in1's own hub — 2026-11-17
+
+The controls standard's last named items, built by a workflow (three implementers in their own
+worktrees, two reviewers each: 9 agents, about 1.8M subagent tokens), then integrated, fixed
+and checked live here:
+- **An automatic gearbox** (`pav_core::vehicle::Gearbox`, in `Vehicle`, serde default): five
+  gears over 25/45/65/85/100% of the car's top speed, pulling 1.6/1.4/1.25/1.1/1.0 of its power,
+  up at 97% of a band, down below 80% of the one beneath, a 0.13 s cut on each upshift, reverse
+  from (nearly) stopped. Automatic on every device (the "Racing: auto gear changes" assist; pad
+  and keys play the same in kind). Top speed and time to it unchanged (22.1 m/s; 95% in 2.8 s
+  both ways); off the line it is quicker (25% in 0.35 s, not 0.58 s). A dial at the wheel shows
+  the gear (`pav_ui::drive`, rim = revs through the band; on touch at the right edge 40% down,
+  label never under 12 points); a short rumble on each shift. No engine sound exists: none added.
+  Review fixes: a downshift drops straight to the gear the speed needs, without a cut (a car
+  stopped by a wall went 5-4-3-2-1 with half a second of no drive); the brake held with the
+  throttle, and a throttle pushing against the roll, get the old one-gear pull (first's 1.6
+  out-pulled the brake).
+- **Motion** (`pav_app::motion`): in 52in1, with a DualSense whose motion is allowed and the
+  game's Motion aim on (default: as the player's 52in1 Motion aim), Shardfall reads `gyro` once
+  a frame and turns the pad's aim (gyro x seconds x Low 1 / Medium 2 / High 3), on top of the
+  stick; at rest the turn is an offset on the hero's facing that eases back once the controller
+  is still for 0.4 s and no skill is held (review fix: the first version held an absolute aim
+  that almost never let go). Turns under 2 degrees a second add nothing.
+- **The controller's speaker** (`pad_fx`, the page's `shardfallHub.speaker`): with `speaker`
+  allowed and the game's setting on, three synthesized cues (a potion drunk, a rare or unique
+  picked up, a level-up) from the controller; for the player's own hero only (review fix: a
+  partner's potions and pickups played too), a pickup counting from a label click's reach, and a
+  speaker that comes back asked for a fresh node.
+- **The microphone: never.** No voice feature; the game never calls `openMicrophone` or
+  `getUserMedia`. `hub:dualsense` now names `light bar, adaptive triggers, haptics, motion,
+  touchpad, speaker`. Settings shows Motion aim, its sensitivity and Controller speaker while a
+  DualSense is connected in 52in1, greyed with a line saying where 52in1 allows what it doesn't.
+- **Screens for the sofa:** the passive tree opens on its core (no Astral rings at first; zoom
+  out for them), "points to spend" big and gold, the Search field and the legend only with keys
+  and mouse; the Skills window is six big rows (glyph, icon, name, mana, a line) and a chooser of
+  skill cards, no dropdowns; the bag's Auto-pickup is one button that steps through the levels.
+  `padnav::FOCUS` lets a screen say where the pad lands. Review fixes: Circle no longer spends
+  itself on a mastery window left from a closed tree, and the D-pad steps into a canvas (the
+  tree) when nothing else lies that way, so a header can't trap the ring.
+- **52in1's own hub, live** (`scripts/hub_live.mjs`, `docs/AI_HUB.md` "Testing"): the hub's Wall,
+  Settings, frame host and companion from its repository, a stand-in DualSense for WebHID.
+  Shardfall's light bar (#20c060, #ffb020) and R2's weapon effect (mode 0x25) reach the
+  controller as reports; leaving gives the light back (the cabinet's #ffb43d) and the trigger
+  lets go. The frame gets no microphone until 52in1 allows it, then `microphone` and
+  `speaker-selection`; Shardfall never asks for the microphone, and asks for the speaker once a
+  cue plays. With Motion aim on, the hub turned the previous build's right stick (to -0.50);
+  the new build reads the gyro itself and the hub leaves the stick alone.
+- Also checked: `pad_check.py --dualsense` (217 gyro reads, the potion cue into the speaker's
+  node, no microphone), tests of pav_core, pav_ui, pav_app and pav_tools (482 passed), clippy
+  native and wasm32.
+- Worth knowing: `/tmp` here is a 9.8 GB tmpfs (RAM); it filled during this work (another
+  project's tools leave 27 MB folders there). Builds and browser checks now run with `TMPDIR`
+  on disk (`target/tmp`). Copying `target/debug` into a worktree makes pav_core embed the main
+  checkout's `game/` and `rooms/` until `build.rs` is touched.
+
+## Review of #95: sliders on a pad, the tree card, quick taps, the throttle — 2026-11-17
+
+An adversarial review of #95 (a workflow: four reviewers by area, three skeptics per finding
+trying to refute it; 25 agents, about 2.4M subagent tokens) confirmed 3 of 7 findings. The live
+check of the first fix turned up two more; all are fixed:
+- **Sliders were out of the pad's reach.** egui's slider rail only drags (no click), and padnav
+  took only clickable widgets, so in Settings the D-pad skipped the sound-effects slider (its
+  value box took the ring, and a click there types) and touch's "no flick on a slider" never
+  matched one. Padnav now takes drag-only widgets shaped like a rail (wide, at most 64 points
+  tall); thin strips that drag (scroll bars, a window's resize edges, under 16 points) are no
+  stops at all, so Right in a scrolling menu no longer lands on its scroll bar.
+- **The window has to count as focused for a pad.** egui hands keys to a focused widget only
+  while the window has the system's focus; a pad player's window may not (a 52in1 frame never
+  clicked, a TV browser, Xvfb): while a pad is in use the app tells egui the window is focused,
+  so the D-pad's left and right move a slider.
+- **A press shorter than a frame clicks** (Cross and Square in menus count their taps, as keys
+  do): a quick tap on a slow TV frame was lost.
+- **The tree's docked card is shown, not touched** (`interactable(false)`, tooltip order): over
+  the nodes it covers it took the hover, so it blinked every other frame and swallowed Cross.
+- **R2 at the wheel** acts past the car's own dead zone (0.1) and never asks less than the stick:
+  a finger resting on R2 stalled a car driven by the stick.
+- Rejected after checking: three readings of the unmapped-pad wrapper (axis order, hat axis,
+  the script sharing a block with the 52in1 bridge).
+- Checked: a real-egui test (the D-pad reaches a slider, Right and Left move it by its steps, a
+  finger on it marks a slide, scroll bars and resize edges are no stops), and the native game
+  on Xvfb with a pad script: Options, Settings, down to the sound-effects slider, three lefts
+  took it from 100% to 70% with the ring staying on it.
+
+## Any pad, the triggers at the wheel, cards that sit still, a phone's bag — 2026-11-17
+
+The controls pass's last gaps, each checked live rather than only by unit tests:
+- **Any controller** (`web/index.html`): Chrome leaves a pad it doesn't know unmapped (mapping
+  `''`: a cheap USB pad), and gilrs in WebAssembly reads only standard-mapped pads, so such a pad
+  did nothing. The page now reads it in the standard layout before gilrs sees it: buttons in
+  order, the sticks from the first four axes, the D-pad from the hat switch (axis 9, or the
+  buttons it has). Natively gilrs maps pads through SDL's controller database. Checked:
+  `scripts/pad_check.py --unmapped` (a 12-button pad, the D-pad a hat on axis 9) opens the menu,
+  moves the ring and takes Settings.
+- **At the wheel on a pad:** R2 is the throttle by how far it is pulled (the stick steers; with
+  the stick at rest the car keeps straight on), L2 brakes. The car has one gear, so there is no
+  gear change to automate: a gearbox would be a new car, not a control (the goal's "if the
+  automation is complicated, don't"). Touch keeps its full throttle while steering.
+- **Cards that sit still on a pad:** the passive tree's D-pad hops to the nearest node in that
+  direction (`padnav::SNAP_POINTS`, which any canvas can publish) instead of nudging a pointer 40
+  points, and the node's card docks at the tree's right edge in body text. Items do the same:
+  on a pad the bag's, the paper doll's, the smith's and the stash's item card docks beside its
+  window, on the side toward the screen's middle, at the window's top (`item_card`); a mouse
+  still gets it at the pointer.
+- **The character sheet** reads at a distance: Life and Mana as big numbers with their
+  regeneration, then Offense, Defense and Utility, each listing only what differs from a fresh
+  hero (`character.offense` etc.); damage and powers follow as before.
+- **A phone held upright:** the bag (8 across), the stash (10) and the smith's wares overflowed a
+  390-point screen (the bag's first column off the left edge: egui's touch-sized 44-point minimum
+  column width under 40-point cells). Item grids size their cells to the screen on touch
+  (`grid_fit`), and the stash takes fewer columns rather than cells under 38 points.
+- **Flicks:** a window flick counts when quick in time or within one frame (a slow frame no
+  longer turns it into a drag), and never starts on a slider (`padnav::slider_at`): a quick
+  slide of a volume bar no longer closes the menu.
+- **Pad scripts** count as the device in use only when a step presses, holds or pushes (an idle
+  step left the prompts on pad glyphs while a mouse was being tested).
+- **Checked live:**
+  - Mouse, native game on Xvfb driven by xdotool: a real click on Hilda's "G: trade" opened her
+    shop and the bag; Escape opened the pause menu, the mouse rested on Controls, and the pad
+    script's D-pad down then ringed Difficulty (the item after the mouse's, not Settings).
+  - Touch, `scripts/touch_check.py` (CDP touch events, a gesture's events sent together as a
+    phone delivers them), upright 390x844 and sideways 844x390: the stick and a held skill at
+    once, the bag opening fitted, a flick closing it; no page errors.
+  - DualSense, `pad_check.py --dualsense` (52in1's player settings injected as its companion
+    script gives them; the Proving Grounds): the light bar followed life (`#20c060`, `#ffb020`,
+    `#ff2a14`, `#401006`, dead `#300000`), R2 got the weapon trigger while its skill was ready,
+    14 rumbles, the touchpad's press opened the map, and nothing asked for the microphone. The
+    game uses no microphone or speaker, so there is nothing for the 52in1 permission to gate. A
+    real DualSense and a live 52in1 session aren't available on this machine.
+  - The `ui` tool at 1080p: the docked item card on a pad, the pointer card on a mouse.
+- A quirk of the `ui` tool, not the game: right after `give`, the first reading lists no
+  windows until a `step` runs.
+
+## Text for the sofa, the mouse on the world, assists for a thumb, any pad in the browser — 2026-11-17
+
+What a review of the controls pass found missing, closed:
+- **Text at ten feet** (`pav_ui::game_style`): the game's windows used egui's desktop sizes
+  (small print 9 pt). Outside the studios the text is now sized for a TV (small 12.5, body 15.5,
+  headings 22, with `ten_foot_zoom` on top: body about 22 px at 1080p), so item tooltips, the
+  passive tree's node cards and every window read from the sofa; the studios keep a desk's
+  sizes, touch its own. The tree stays a graph: its words and prompts are what grew.
+- **The mouse on the world:** a place's use prompt (Hilda's "G: trade", the stash, the portal)
+  is a button now, so a click uses the place the hero stands by, as G or the pad's button
+  does (loot names already were). Moving the mouse counts as using it: the item it points at
+  is where a controller picks up (hover moves the focus), not only after a click.
+- **A press acts once, on the frame it goes down** (the 52in1 guide's rule): in menus Cross and
+  Square click at once, however long they are held or slow the frame (egui counts a press
+  held past 0.8 s as no click, which a TV frame on a slow GPU easily is). The passive tree,
+  a canvas, keeps hold-and-move to drag.
+- **Assists for a thumb:** a skill aimed by hand turns onto a foe close to where the thumb
+  points (`touch::assist_aim`: within about 15 degrees for missiles, 2.5 m of the landing
+  point for ground skills); at the wheel of a car, steering is enough and the throttle stays
+  full (the car has one gear: nothing to shift). The use button already pops up only when
+  something is in reach, named for what it does (Trade, Stash, Travel, Descend).
+- **Any pad in the browser:** `scripts/pad_check.py` plays the browser build with a virtual
+  controller in the standard mapping (an Xbox pad by default) through the game's own input
+  path: Options opens the menu, D-pad down moves the ring, Cross opens Settings. A pad the
+  browser does not map (no standard mapping) reaches gilrs as raw buttons with no names: the
+  game plays every pad the browser maps, which is what Chrome and Edge do for the common ones.
+- **The Windows build** needs mingw-w64; this machine had none and no passwordless sudo:
+  Homebrew's `mingw-w64` (user space) builds it (`scripts/build-windows.sh`).
+- **Checked:** `pav_ui` tests (aim assist, a press clicking once, the pad picking up where the
+  mouse points), `pav_tools/tests/game_ui.rs` (a click on a loot name picks it up, a click on
+  the smith's prompt opens her shop with the bag), the browser build with a virtual Xbox pad,
+  captures at 1080p (inventory, tree, character sheet) and touch upright by the smith.
+
+## Prompts everywhere: the skills window, room cards, hints in a corner — 2026-11-17
+
+The last sweep of the controls pass, found by looking at the game on each device:
+- **The Skills window** named its slots "Left mouse, Right mouse, Q..." on every device: its
+  slots are now the device's glyphs (□ △ ○ R1 L1 R2 on a pad), as the skill bar's are.
+- **Room cards** (the pavilion) showed key names on a pad: a controller or touch screen sees the
+  pavilion's controls in its own glyphs (`input::room_rows`); the room's own keyboard words stay
+  for keys. The old text tables (`input::guide`, `game_guide`'s key and pad rows) are gone, and
+  with them the line book's unused `controls.keys.*` and `controls.pad.*` lines.
+- **Hints in play** sit in a column in the bottom right corner (the bottom row ran into the
+  potion's label and the experience bar at 960 x 720); the pavilion keeps its row.
+- Checked: the native game on keys (the corner column, the skill bar's keycaps and mouse
+  buttons); the skills window read on a pad (Square, Triangle, Circle, R1, L1, R2); 52in1's
+  harness passes its ten cases and the catalogue checker the package (122 checks, covers taken
+  from the final page).
+
+## Touch: the blaster fires by itself — 2026-11-17
+
+A follow-up to the controls pass's touch assists ("automate common, low-skill actions...
+Dual-stick shooter: auto-fire"). The pavilion's shooter rooms (the blaster: Bullet Hell) fire
+by themselves on a touch screen while the thumb steers, under the same Settings switch as
+Shardfall's auto-attack. Racing needed nothing: the drift car's throttle is how far the stick
+is pushed, so the touch stick already drives it. Keys and pads are unchanged.
+
+## Same-screen co-op: friends join on controllers of their own — 2026-11-17
+
+The last part of the user's controls and 52in1 pass ("supporting all the multiplayer modes"):
+52in1's catalogue lists ways to play on one device (`same-screen`, `split-screen`, `hot-seat`)
+beside the online ones, offered from the game's own menu, each player on a controller of their
+own. Shardfall now has `same-screen co-op 2-4`.
+- **Joining** (`pav_app::couch`): every controller but the player's own is told apart now
+  (`Input::extra_pads`; the player's own is the first not taken by a local player, and only it
+  drives menus). One that has not joined shows "✕ Join" in the bottom right; Cross or Options
+  there adds a party hero for it (`Sim::add_party_hero`, then `set_party_level` to the hero's
+  level: Kestrel, Ysolde, then the Wanderer). Holding Options for a moment, unplugging the
+  controller, or leaving Shardfall takes the hero out. Never in a 52in1 round or a moment.
+- **Playing:** each local player's pad drives their hero with the game's layout
+  (`controls::GAME_PAD`) through `Sim::set_party_input`, once a frame; the party's rules are the
+  shared world's (monsters go for the nearest hero, kills count for whoever made them, travel
+  takes everyone). A member's press now acts on one tick only (`member_inputs` clears it: a
+  frame can span two ticks; online it changes nothing, the host sets inputs every tick). Use
+  (trading, the portal) and the hero's windows stay the hero's.
+- **One screen:** the camera centres on the living party and draws back as it spreads (up to
+  1.7 times its distance); a player more than 15 m from the hero comes back beside them. A card
+  per local player sits under the hero's line (their seat colour, level, life) and their name
+  floats over their hero.
+- **Decided:** same-screen rather than split-screen (a hack-and-slash's couch co-op, one camera
+  on one fight) and no hot-seat (real time). Local heroes start fresh at the hero's level and are
+  not saved; keyboard-only second players are left out (the hero's keys are WASD and the
+  arrows).
+- **Checked:** `pav_core/tests/coop.rs` (a member's press acts once, joining at the hero's
+  level), `couch::tests` (a local pad plays the game's layout, never trades), pad scripts that
+  drive more controllers (`pad=2`), and the native game under Xvfb with a second pad joining:
+  Player 2's card, name and hero on screen with the hero's.
+
+## Controller first: drawn prompts, D-pad menus, a TV's scale, the DualSense, touch upright — 2026-11-17
+
+The second part of the user's controls pass: "Design the game around a PS5 DualSense (or any pad
+the browser reports in its standard mapping) played on a TV at 10 feet. With keyboard and mouse,
+it's the same game on the same screens... On-screen prompts follow the input used last:
+PlayStation glyphs for the controller (with a Settings option to show Xbox glyphs)... Do not use
+overly dense, web-style data screens. Tertiary: touch-only devices... portrait and landscape."
+Not a redesign: the game's own controls stay; how they are shown, reached and felt changed.
+- **One table** (`pav_ui::controls`): which pad button, key and mouse button does what, in play
+  (`GAME_PAD`), in the pavilion (`ROOM_PAD`) and in menus. The input maps the pad with it
+  (`input.rs` now names buttons as the standard mapping and a DualSense do, `PadButton`), and
+  every prompt draws from it, so the two cannot disagree. Hook games get it too:
+  `Game::prompts` returns `(action, what)` and the engine draws the glyphs (the starter's).
+- **Prompts** (`pav_ui::glyph`): drawn shapes, not font symbols (the game's fonts have no ✕ ○ □
+  △): PlayStation's coloured symbols by default, Xbox's lettered buttons in Settings, keycaps and
+  mouse buttons on a keyboard, a D-pad with its arm lit. They follow the device used last. Lines
+  write `{key:action}` and `t_rich!` draws it with glyphs inline (`lines::rich`; a right-to-left
+  language keeps plain names). The skill bar, potion, map, world prompts, the plaza's buttons,
+  window footers ("✕ Wear  □ More  ○ Close  L1 R1 Panels"), the hint bar and the guide panel use
+  them; a glyph with no letters still says its name to the tools' text reading.
+- **Menus on a controller** (`pav_ui::padnav`), for every egui window as it is: the D-pad or the
+  stick moves to the nearest clickable item in that direction (read from the last frame's widget
+  rects, the open windows only, a popup alone when one is open), a gold ring shows it, egui's
+  pointer sits on it so hover, tooltips and clicks work as with a mouse; Cross and Square click,
+  Triangle is Shift, the right stick scrolls, Circle goes back, a slider takes left and right as
+  its keys, a canvas (the passive tree) gets a free pointer. The pad starts where the mouse was.
+- **The pause menu** (`menu.rs`) replaced both the dense desktop menu (buttons, tools, dev
+  switches, the scene list and the controls table in one window) and the touch menu: one column
+  of big buttons, the same on every device, with pages: Settings (button prompts, vibration,
+  sound effects, menu and HUD size, graphics, show FPS, language, full screen; auto-attack on
+  touch; inside 52in1 a line that its own settings apply on top), Controls (the device's glyphs),
+  Difficulty (and New hero), Engine tools, Developer (looks, tuning, rooms, feel, physics,
+  reset, screenshot, every scene). Circle or Esc goes back a page.
+- **Ten feet** (`pav_ui::ten_foot_zoom`): the UI is laid out for 720 and grows with the screen
+  (1080p half as big again, up to three times), times Settings' size (0.85, 1, 1.2); the studios
+  keep a desk's size, touch keeps its own scale. The character sheet shows a modifier only when
+  it is not at its base (a new hero: seven rows, not fourteen with "+0%").
+- **The controller's extras** (`pad_fx.rs`): short rumbles that say something on any pad that
+  has them (the browser's dual-rumble, gilrs's force feedback natively; Settings turns it off,
+  52in1 scales it); a DualSense in 52in1 (`window.AIHubSettings.dualsense`, each while allowed)
+  shows the hero's life on the light bar (green, amber, red, a red pulse near death; the hub's
+  glow outside the game), makes R2 stiff while the sixth skill can't be cast and a light click
+  when it can, and turns panels with a touchpad swipe; the touchpad's press (button 17) opens
+  the map on any DualSense. `hub:dualsense` names light bar, adaptive triggers, haptics and
+  touchpad. Motion aim needs nothing: 52in1 adds the gyro to the right stick, which aims.
+- **Touch**: both ways up. The page no longer asks to turn the phone or locks landscape (the
+  camera already keeps its field of view across a tall screen); a quick sideways flick across a
+  window closes it, as a tap on the game does (the passive tree, which pans, keeps it).
+- **Decided:**
+  - Prompts are drawn, not printed: a font with ✕ ○ □ △ for every language would be a binary
+    asset to approve, and shapes read better at ten feet.
+  - Menus snap a pointer to widgets rather than use egui's keyboard focus: egui's directional
+    focus searches every window at once (the D-pad could jump from the bag to a loot label),
+    and snapping keeps hover tooltips and right clicks working as they do with a mouse.
+  - The game's own button layout stays (dodge on Cross, use on D-pad right): the user asked for
+    standardization, not a redesign; menus and prompts follow the console conventions.
+  - The trigger and light bar speak only through 52in1 (the game never opens the controller,
+    as the catalogue requires); outside it a DualSense still rumbles and its touchpad opens the
+    map.
+- **Found on the way:** egui labels are selectable by default, so every label was a click
+  target (and a stop for the pad): the game's style turns that off. `scripts/smoke-linux.sh`
+  opened the game on WSLg's Wayland desktop instead of its Xvfb (winit prefers Wayland when
+  `WAYLAND_DISPLAY` is set) and needed `xwd`, which this machine lacks: it unsets it and falls
+  back to ffmpeg's screen grab. The passive-points nudge sat under the skill bar: it is above it.
+- **Checked:** `controls`, `glyph` and `padnav` tests (one pad button per game bit and prompts
+  that match it, labels by device and style, markers read as names, D-pad steps to the nearest
+  item in line, a real egui window walked and clicked, a menu drawn a frame late starting on its
+  first item); `pav_tools/tests/game_ui.rs` reads the glyph prompts; the native game under Xvfb
+  driven by a pad script (Options, Down, Cross, Down, Down: the pause menu into Settings, the
+  ring on the fourth row); captures at 1080p on pad and keyboard, and touch upright and
+  sideways.
+
+## 52in1: one page for every mode, moments, versus and the player's settings — 2026-11-17
+
+The user asked for a pass making the engine and game compliant with every 52in1 protocol and
+multiplayer mode (https://52in1.com/lib/hub/README.md and catalogue.md), alongside a controller,
+prompt and touch standard (the next entries). The hub had grown since the last package
+(2026-11-13): several online modes on one page (`hub:multiplayer`, `info.play`), moments
+(2026-11-16), the player's settings and the DualSense (`window.AIHubSettings`, `hub:dualsense`).
+- **One page.** `scripts/build-hub.sh` packs `target/hub/pages/shardfall.html` (no longer three
+  pages, one per mode). Its head names `hub:multiplayer` `parallel 1-4, ghost 1-4, shared-world
+  co-op 1-4, shared-world versus 2-4, moments 1-4`, `hub:players` 1-4, a goal per mode
+  (`hub:session-goal-parallel`, `-ghost`, `-co-op`, `-versus`, `-moments`) and one `hub:moment`
+  tag per moment; `hub:tags` gained `gamepad` and `touch` (dropping `3d`, the tag that said
+  least) and `hub:controls` the pad. The page's bridge connects with every online mode the page
+  names and the game builds what the hub dealt (`hub::Info::{moments, shared, versus}`).
+- **Moments** (`pav_core::arpg::moments`, scenes `moment/<id>`): four short goals in the Proving
+  Grounds with a fixed hero, the same on every copy (built from the round's seed and the
+  moment's name): `pack` (defeat, 25 s), `champion` (defeat, 30 s), `swarm` (survive, 20 s),
+  `gold` (collect, 20 s). The simulation decides the outcome (all down or all picked up clears
+  it, a fallen hero fails it with no respawn, time running out clears only `swarm`); a moment
+  drops no loot and has no portal. The copy reports `result({ won, time })` once and holds the
+  world still; the HUD shows the goal, a draining time bar, what is left and the outcome, and in
+  `gold` rings each pile and points to the ones off screen.
+- **Co-op and versus.** The shared world plays as the hub says (`info.play`): co-op puts every
+  player in one place in the standings with `won` (the party reached depth 4), as the protocol
+  now asks (it used to rank co-op players by kills); versus ranks by kills, most first.
+- **The player's settings.** The bridge hands the game `window.AIHubSettings` as JSON
+  (`hub::settings`), again on its `change` event: the effects volume multiplies the game's own
+  (Shardfall has no music); the hub applies master volume and vibration itself. No feature
+  needs a permission (no microphone), so nothing waits on `mic`.
+- **Tools.** `scripts/hub_check.py` plays 52in1's harness headless (any case, or the hub's own
+  set for every mode the page names); `scripts/hub_covers.py` takes the covers (both Python:
+  Node has no Playwright on this machine, Python has it). The checker and harness now come from
+  `52in1.com/lib/hub/` (the old raw GitHub address of `ai-hub` answers 404).
+- **Decided:**
+  - Moments are the arena with one goal rather than stretches of the designed levels: every one
+    opens straight into play, reads at a glance, and its set-up is a few seeded spawns. Tuned
+    with `autoplay` on seeds 1-5: the bot clears pack 5/5, champion 3/5 (a champion two levels
+    below the hero, guards at its level), survives the swarm 5/5 at 40-100% life (packs of six
+    at the hero's level + 4 every 2 s); a greedy walk takes the gold in under 80% of its time.
+  - Versus is the shared world's kill race (no player-versus-player damage): it costs nothing to
+    build on the co-op world and gives the hub a competitive deal for 2-4.
+  - No on-device mode yet: same-screen co-op is the next stage of this pass.
+- **Checked:** `pav_core/tests/moments.rs` (the same moment on every copy, a fall fails it and
+  stays down, survival clears only `swarm`, the gold in time, `web/hub.json`'s moment tags match
+  the game's), `coop::tests` (co-op one place, versus by kills), `hub::tests` (the welcome's new
+  fields and the settings). 52in1's harness passes all ten of the hub's own cases (parallel 1
+  and 2, ghost 2 and 3 with the host leaving, co-op and versus 2 with a poor network and with a
+  server, moments 1 and 2 with a poor network); the catalogue checker passes the package (116
+  checks, build 2 of `shardfall` against the 2,915 games on the wall).
+
+## The game opens in the Pavilion; Shardfall and the tools are places on its plaza — 2026-11-13
+
+The user asked for the game to start in the demo world, with no menu: "let the player find the
+actual game and all its functions through that... the big draw is the demo world and the
+supporting tools and the game is really the icing on top."
+- **Where it opens.** A plain start (nothing in the address, the command line or
+  `shardfall.toml` names a scene, room or studio) loads `world`, the pavilion, after a short
+  splash (the emblem and the name over black, any key, click or tap ends it sooner). The camera
+  starts high over the plaza, every station in view, and comes down to the player as the splash
+  fades (moving cuts it short). There is no start menu: the title screen is gone
+  (`pav_ui::title` became `splash.rs` and `tools.rs`).
+- **The plaza's stations** (`pav_core::plaza`, ten of them, each a key the window acts on): the
+  rift into Shardfall (pillars, a lintel, a rippling pane under the emblem's three shards,
+  north-west of the fountain); north-east the starter game, the room list and Language; south-
+  west the Animation, Creature and Object Studios; south-east the field guide, tuning and looks.
+  Each booth is a plinth with a glowing, lit piece (a figure, an egg, a cube on its corner, a
+  turning token or globe...) before a coloured board, with a ring on the floor where the player
+  stands. The simulation reports the station whose spot the player is on
+  (`HudFrame::plaza`, only on the plaza and never in a game); the window draws each station's
+  name over it, a welcome over the plaza's floor, and a card for the station the player is at
+  (its name, what it is, and a button: E, the gamepad's interact, a click or a tap uses it).
+  `pav_ui::plaza` draws all of it, for the window and headless, so `capture` and `ui` show and
+  read it (`Drawn::plaza` names a station whose button was clicked).
+- **What each one does.** The rift loads Emberwatch with the saved hero (its button says
+  "Continue as NAME, level N", or "Begin the descent"); the studios open as from the old menu;
+  starter loads the starter game; looks, tuning and the room list open their panels; the guide
+  opens the field guide; Language opens a window of the page's languages (when the address
+  names one, it says so). The pause menu keeps the tools panel, and its Title screen button is
+  now **The Pavilion** (on touch screens too), which goes back to the plaza in front of the
+  rift; so does Emberwatch's **Pavilion Gate**, which used to list the tools.
+- **Words.** The station names, prompts, welcome and Language window are lines (`plaza.*`,
+  with the tool names and lines the title screen used), so the first screen follows the
+  language and the test languages; the title menu's lines left the book. `{key:interact}` is E.
+  The 3D signs of the engine tour stay English (the earlier decision: the engine's demo).
+- **Decided:**
+  - The town stays the game's hub (smith, stash, portal, Hall of Heroes); the pavilion took over
+    being where the player arrives. Putting the game's town into the plaza would have mixed the
+    hero's controls and rules with the engine's rooms for no gain the user asked for.
+  - A short splash stays (the user had asked for "a proper splash screen"); only the menu went.
+  - The plaza is open sky, so the view's height cut (2.4 m over the player's feet, for roofs
+    and upper floors) is off there: the rift stands taller than it.
+  - Station names and cards are egui text over the world, not 3D labels: the renderer's font is
+    Latin only, and the first screen has to read in any of the hub's languages.
+  - The hub's first cover (`0.jpg`) is the opening view on the plaza now; rounds skip it all as
+    before (a session opens straight into its round).
+  - The splash and the opening view run on the clock, not the game's capped frame time: on a
+    software GPU (a second or more a frame) the capped time stretched a 3-second splash past a
+    minute. Frames that slow cut the camera down rather than glide.
+- **After the merge,** Codex's review found three things, fixed in a follow-up: going back to the
+  plaza from far out loaded it only after the player landed (`Sim::arrive_at` names it an
+  interest point first; `world::arriving_at_the_plaza_from_far_away_lands_on_it`), going back
+  from inside a studio left the studio open, and a gamepad could not work the Language window.
+- **Checked:** the native game under Xvfb, driven by a scripted gamepad and the live bridge
+  (splash, opening view, the rift into `town`, the gate back to the rift); the page in headless
+  Chromium at 1600, 2100 and 1200 x 900 and in en-XA, zh-XC and ar-XB (the canvas fills the
+  window, no console errors); `game_ui::the_plaza_names_its_stations_and_its_cards_open_them`.
+
+## A title screen, the game in any language, and AI Hub rounds and package — 2026-11-09
+
+The user asked for four things: a proper splash screen and start menu with the game first and
+the engine's tools prominent there and elsewhere; the AI Hub's session modes (parallel, ghost and
+"a proper shared world co-op", `lib/hub/README.md` in michaelcrosato/ai-hub); its languages
+(AI Hub Languages v1, `lib/hub/languages.md`); and the game prepared for the hub per AI Hub
+Catalogue v1 (`lib/hub/catalogue.md`), with its package handed in and its checker passed.
+How the game meets the hub is `docs/AI_HUB.md`; its languages, `docs/LANGUAGES.md`.
+
+- **Title screen** (`pav_ui::title`): a splash (the emblem and wordmark over the town, any key
+  or click skips it), then the menu: Play (the saved hero's name and level), New hero, the
+  engine's tools as a grid of tiles (the engine tour, the Animation, Object and Creature
+  Studios, the starter game, Looks, the rooms, tuning), Language, Full screen and Quit. The game
+  opens on it unless the address or `shardfall.toml` names a scene. The tools are also a panel in
+  the pause menu (with a Title screen button) and a place in town: the **Pavilion Gate** north
+  of the square (`SpotKind::Gate`), whose window lists them.
+- **Lines** (`pav_core::lines`, the engine's; the game's book is `arpg::lines`): every word a
+  player reads is a line under an id, in `game/lines.toml` (menus, HUD, help, messages, with
+  notes, widths, names and a brief) or made from the game data (`skill.<key>.name`...), 1,794
+  in all. `t!("id", blank = value)` fills whole sentences: plural forms by CLDR's rules, numbers
+  written for the language, `{key:use}` the key for an action. A subagent converted the whole
+  game UI and the simulation's messages (the HUD, every window and tooltip, nameplates, the
+  townsfolk, shrines, bosses), building item and monster names from their parts at display
+  time; a test checks every id the code names is in the book. The engine's own pause-menu
+  entries are `dev.` lines: translation skips them and the test languages leave them as written.
+- **Choosing and showing a language:** `?lang=` (the hub always adds it), then the title
+  screen's Language menu (saved under `lang:` and the path, as the spec says; shown only when the
+  address names none), then the browser's or system's languages, then English. A translation is
+  the page's `game-translations` block; anything missing shows the English line. Fonts: Noto
+  subsets per script in `assets/fonts` (`scripts/fonts.py`, pinned hashes; Latin with
+  Vietnamese, Cyrillic, Greek, Arabic, Devanagari, Bengali, Ethiopic, Chinese, Japanese,
+  Korean); the page carries them compressed and decodes only what its language and the
+  players' names need. Arabic and Urdu lay out right to left: `lines::for_rtl_shaper` arranges
+  each line for egui's shaper (numbers and Latin names kept in order) and the menus mirror. The
+  test languages `en-XA`, `zh-XC` and `ar-XB` come from the English lines.
+- **Rounds** (`pav_app::round`, `pav_app::hub`, `pav_core::arpg::round`): in a hub session the
+  page skips the title and menus, builds the round's world from the hub's seed (depth 1, a fresh
+  hero per seat, every level from the round's seed and depth: `Game::round_seed`), readies with
+  no key press and holds still until the hub's clock reaches 0. Parallel and ghost report
+  progress (depth x 1000 + kills) and the result; ghost copies send their hero's look once and
+  its place and pose ten times a second, drawn as view-only objects.
+- **Shared world** (`pav_app::coop`, `pav_core::arpg::party`): every player's hero in one world.
+  `Game::party` holds the other heroes; each runs every hero rule by being swapped into the
+  hero's place (`with_member`), so casts, pickups, deaths and respawns need no second code path.
+  Monsters go for the nearest living hero (a flow field per hero), kills count for whoever made
+  them, every hero gains the experience. The host relays inputs in lockstep: players send theirs,
+  the host applies every seat's input each tick (a missing one repeats the last, never waiting)
+  and sends the ticks in bundles; every copy replays them, with a world hash every two seconds to
+  catch a copy that differs. A hub-run server with no player of its own hosts the same way.
+- **What kept a round on time on the hub's test machine.** The harness loads up to four copies
+  in same-origin frames on one software GPU, and they must all ready within 20 s. Three fixes,
+  each measured: (1) the browser build polled the event loop (`ControlFlow::Poll`), and winit's
+  web scheduler kept the page's one thread busy: a CPU profile showed the main thread full with
+  the game idle. It now waits for animation frames once its graphics are up: 90% idle. (2) A
+  copy waiting for the start only clears its frame. (3) Chrome's SwiftShader takes 0.5-1 s a
+  frame whatever is switched off (shadows, effects and a fifth of the pixels changed it from 1 to
+  2-3 fps), and 4-5 s for the first: so the round's logic now runs every frame and every 50 ms
+  between frames (`App::tick_round`), and inputs, ticks, bundles and reports keep time when the
+  drawing can't. With these, all 12 harness runs pass: the three pages at 2 players, at 4 with
+  150 ms latency, 50 ms jitter and 5% loss, and with the host leaving; and the shared world
+  with a server.
+- **The package** (`scripts/hub-package.sh`): one page (`games/shardfall.html`, 16.4 MB: the
+  shared-world mode, whose head the catalogue's tags fill from `web/hub.json` plus the model
+  and effort given on the command line, never written into the repository), the emblem as its
+  icon, and three covers taken by `scripts/hub-covers.js` (the title screen, the Proving Grounds,
+  a descent level: 640 x 480, quality 58). It is handed to the user, not committed.
+- **Decided:**
+  - Co-op had been on hold since 2026-10-17 (the user's call, `docs/COOP_PLAN.md`); the user's
+    request for "a proper shared world co-op" on the hub is this part of it. The plan's own
+    co-op (free roaming, place owners, WebRTC between the user's builds) stays on hold.
+  - Lockstep through the host rather than sending the world: one browser build, a seeded world
+    and no clock make every copy's world the same, and inputs are a few bytes a tick.
+  - Seats play the three characters in turn (Wanderer, Kestrel, Ysolde, Wanderer), so a round's
+    heroes look different.
+  - The passive tree's 5,445 per-node lines held 134 distinct texts: small and astral nodes are
+    named from sector lines now (the book went from 6,493 to 1,753 lines before this entry's last
+    additions).
+  - The pages' fonts are decoded on demand rather than all at start: Chinese alone is 1.4 MB.
+- **Known:** a subagent's git worktree shares `target/`, and pav_core's build script bakes its
+  `CARGO_MANIFEST_DIR` into the embedded data: builds after the worktree's read the worktree's
+  `game/` files until the build script reruns. Remove the worktree and delete
+  `target/*/build/pav_core-*` (and the wasm ones) after merging one.
+
+## Low cameras keep the ground; the plaza's wing signs stand still — 2026-11-09
+
+The user played the browser build in the world demo and reported two things: the plaza's text
+behaved oddly depending on the camera's turn and angle, and a camera turned down low showed
+everything "all blue". Both reproduced headless (`set path=camera.tilt`, captures).
+- **The blue was the front cut.** Below 30° of tilt the shader removed every fragment more than
+  0.9 m in front of the player toward the camera, the ground included, so the sky colour showed
+  through where the floor and terrain should be (creatures and particles hung in it). The cut
+  now spares everything below the player's feet + 0.25 m (`Cutaway::keep_below`, `cut3.z` in
+  `scene.wgsl`): walls and hills between the lens and the player still go, cut down to a floor
+  plan, and the floor stays. The see-through fade follows the same rule; at low tilts it had
+  been dithering a dark half-disc out of the floor in front of the player.
+- **Zoomed far out and low, the blue was the fog.** Driving the browser build (right-drag down,
+  then the wheel out to 120 m) still showed blue near the lens: the fog is centred on the player
+  (opaque from 80 m) and hides where the world stops streaming, and a camera 120 m back looks at
+  ground beyond it. `CameraRig::max_reach` now keeps a perspective camera within a set distance
+  of the player along the ground (it comes in as it tilts low; the zoom setting is kept, so
+  tilting back up restores it). The app and the tools set it from the view, 8 m inside the fog
+  (`ViewSettings::camera_reach`: 40 m in the world demo); without fog (Shardfall) there is no
+  limit, and top-down and orthographic cameras are never limited.
+- **The text was the wing signs.** They were billboards up to 19 m wide, 1.2 m inside the plaza
+  edge, turning with the camera: turned, they swung into the plaza walls and rooms; low, all
+  four faced the lens at once and piled on each other; and any part within 9 m of the player
+  lost its top to the height cut (everything 2.4 m above the feet). They are now fixed signs
+  (`wing_signs` in `world.rs`): a dark board on the low wall either side of each corridor mouth,
+  facing the plaza, one line per wing, leaning back 35° so they read from the default 62°
+  camera and from a low one. Each top stays under 2.2 m, clear of the height cut; the board
+  hides the text from behind.
+- **`Label::lean`** (degrees, serde default 0): a wall label leaning back from upright.
+- **Decided:** fixed signs rather than better billboards. Any sign that turns to face the
+  camera can swing into geometry; a fixed, physically placed sign can't, and it is how a
+  player expects a sign to behave. The mouse can still tilt the camera to 0°, which now gives a
+  ground-level view.
+- **Decided:** the camera limit lives in the rig, not the renderer, so mouse picking matches
+  what is drawn; and it follows the fog rather than being global, so object previews (which
+  frame big props from far off) and Shardfall's zoom are untouched.
+
+## Vercel retired: the game ships as one-file builds — 2026-11-02
+
+The user stopped deploying to Vercel. For distribution and testing they use a self-contained
+HTML file kept up to date, and the Windows `.exe` and Linux binary already built here.
+- **`vercel.json`** keeps only `"git": { "deploymentEnabled": false }`: if the Vercel project is
+  still connected to the repository, no push builds, and without the file every push to every
+  branch would. The build config, `scripts/build-vercel.sh`, `scripts/vercel-ignore.sh` and
+  `.vercelignore` are gone. The Vercel project itself was left as it is (pausing or deleting it,
+  and the old site at shardfall-eight.vercel.app, is the user's call).
+- **`CLAUDE.md`**, "Builds for playing and testing", replaces "Deploying to Vercel": the three
+  builds, their commands and paths, and the rule that after a merge that can change the game
+  the agent rebuilds `shardfall.html` (`scripts/build-web.sh --single-file`) and sends it in
+  chat, with the `.exe` or Linux binary when the user plays that one or asks.
+- **Decided:** the builds are not committed. The HTML is ~10 MB of packed wasm that changes on
+  every game change, so committing it would add that much to the repository each time; the
+  file goes to the user through the chat instead.
+- README, AGENTS.md, PROGRESS, DESIGN and the co-op plan no longer point at the site.
+
+## Vercel: a merge to main deploys, and only when the game can change — 2026-10-27
+
+The user unpaused the Vercel project and wanted merges to update the site while keeping Vercel's
+cost down without losing quality or function. Asked in chat (the 2026-10-22 rule below forbade
+re-enabling auto-deploys), the user chose: main deploys on merge, other branches never build,
+and a merge that can't change the game skips its build.
+- **Where the money went** (Vercel billing and deployment lists, read through the connector):
+  Build CPU minutes and Deployment Storage; Fast Data Transfer and CDN requests billed $0 (the
+  wasm is served brotli-compressed, 7.3 MB of 26 MB, and repeat visits get a 304). The project
+  builds on the Basic machine (2 vCPU, $0.0035 a CPU-minute), so a ~6-minute build is about
+  $0.04. From 2026-10-02 to 10-15 it built about 170 times, two thirds of them branch previews
+  nobody opened, 23 on 10-14 alone. 167 builds are retained (~28 MB each, ~4.7 GB, about
+  $0.47 a month; Pro keeps previews 180 days and production a year by default).
+- **`vercel.json`:** `git.deploymentEnabled` is `{ "main": true, "**": false }` (a branch
+  deploys if any matching rule is true, so only `main`), and `ignoreCommand` runs
+  `scripts/vercel-ignore.sh`.
+- **`scripts/vercel-ignore.sh`** (Vercel's Ignored Build Step: exit 0 skips): diffs
+  `VERCEL_GIT_PREVIOUS_SHA` (the last successful deployment on the branch) against `HEAD` and
+  skips only when every changed path is on a short list the browser build never reads: `docs/`,
+  any `*.md`, `.claude/`, `.github/`, `pavilion-lite/`, `scripts/` (but not the build scripts or
+  itself), top-level `crates/*/tests/*.rs` (not fixtures), `.mcp*.json`, `.gitignore`,
+  `rustfmt.toml`. The list was checked against the build's real inputs: cargo's dep-info for
+  the wasm and `pav_core/build.rs`'s rerun-if-changed paths, 465 files, none on the list.
+  No previous deployment, a base missing from the shallow clone (it tries one fetch) or a failed
+  diff all build. Tried on history: #70..#74 (co-op plan docs) skip; #68..#74, #77..#78 and a
+  `vercel.json` change build.
+- **Measured effect:** of the 45 merges to `main` from 2026-10-02 to 10-15, 30 would build:
+  about 30 builds where there were about 170, roughly $1.20 against $7 at $0.04 a build. Since
+  10-01, 24 of 61 merges change only skip-list files.
+- **`scripts/build-vercel.sh`** sets `RUSTUP_TOOLCHAIN` to the pinned version after installing
+  it. Without it, `rust-toolchain.toml` made every Vercel build also download clippy, rustfmt
+  and the Windows standard library (~150 MB unpacked, ~4.4 s here) for a wasm build that uses
+  none. Rebuilt from the same paths, the wasm and JS are byte-identical to before.
+- **Not adopted, measured:** caching the toolchain, crates and `target/` under `.vercel/cache`
+  (Vercel keeps that folder between builds). Locally on 4 cores a cold build took 231 s and a
+  warm one 178 s with every file re-stamped as a fresh clone is: the workspace crates (pav_core
+  first) recompile either way. The cache would be ~1.5 GB, Standard's limit, and restoring and
+  uploading it eats into the 53 s. **Not adopted, reasoned:** `wasm-opt` (more build minutes to
+  shrink transfer that costs $0 now); a bigger machine (CPU-minutes cost the same per core and
+  the build is bound by one crate). **Left to the user:** a shorter Deployment Retention Policy
+  (Project Settings → Security; the connector can't set it) would free most of the ~4.7 GB, a
+  few tens of cents a month.
+- Checks: shellcheck on both scripts, `vercel.json` against Vercel's published schema, the
+  verification build above. Cost: local builds only, no subagents.
+- **On Vercel:** the PR's branch push made no deployment. The merge (`35e587d`) built and went
+  live in 637 s on Basic (about $0.07; the last builds before the pause, on 10-15, took 350 s,
+  before `pav_ui` and the work since). Headless Chromium on the live site: the town boots in
+  1.9 s with no console errors. This entry, a docs-only merge, is the skip step's live test.
+
+## Vercel deploys only on request — 2026-10-22
+
+The user turned off Vercel's automatic deployments: every build costs build minutes and every
+deployment is stored and billed daily, and the user looks at very few of them.
+- `vercel.json` sets `"git": { "deploymentEnabled": false }`, so a push to any branch builds
+  nothing; the last deployment stays live.
+- `CLAUDE.md` gained "Deploying to Vercel": the rules (deploy only when asked in the session;
+  never re-enable auto-deploys, change `deploymentEnabled`, or deploy by the pause button, a
+  deploy hook or the Vercel CLI) and the one method, the Vercel connector's `create_deployment`
+  for project `shardfall` (team `michaelcrosato-1122s-projects`) from `michaelcrosato/shardfall`
+  `main` to production.
+- The project name comes from the 2026-10-01 deployment entry below: the Vercel connector was not
+  connected to this session, so it could not be looked up there.
+- README's CLI deploy steps were replaced by a pointer to that section; AGENTS.md's PR rule no
+  longer mentions a paused Vercel status (there is none to wait on).
+- Pushed straight to `main`, as the user asked.
+
+## A session check: environment, hand-offs, stale docs — 2026-10-21
+
+The user asked a fresh cloud session to check the environment, review unfinished plans and
+hand-offs, update the docs and write a `/goal` prompt for what remains.
+- **Environment:** as on 2026-10-18 (Rust 1.98.1, the Windows-gnu and wasm32 targets,
+  lavapipe, Xvfb, mingw, Wine, wasm-bindgen 0.2.129, Playwright's Chromium). The start hook had
+  built `pav`. `cargo build` and `cargo test --workspace` (462 pass, 2 ignored) are clean, and so
+  is `cargo fmt --check`. `pav gpu` works, a town capture draws the HUD, and `play scene=starter
+  bot=true seeds=3` wins 3 of 3. The wasm clippy check passes; with `-D warnings` it still fails
+  on the three wasm-only `drop_non_drop` lints in `pav_tools`.
+- **Open work:** no open PRs or issues, no other branches, and the branch matched `main`.
+  - S3b's review page opens again and is in the user's artifact list. Its `verdicts` collection
+    is empty, so the question still stands; PROGRESS and ESCALATIONS now say this.
+  - The S4 and S5 hand-offs haven't run: my-3dge still pins Shardfall at `fa2dab6`.
+  - Two test games on the engine were started today in their own repositories
+    (`ac4-cco55-shardfall`, `gtav-cco55-shardfall`). Their evaluations aren't in yet; they
+    feed `docs/FEEDBACK.md`.
+- **Balance, re-measured:** `campaign scene=town seed=2 from=1 to=4` repeats 2026-10-19's level
+  4 exactly (38.6 game minutes, 56 deaths against the Hollow King; levels 1-3 take 4.7
+  minutes). Levels 1-4 take 5 minutes of real time.
+- **Docs:** "Known issues and limits" no longer lists patched copies sharing a material row
+  (fixed 2026-10-19).
+
+## The campaign plays through level 12 — 2026-10-19
+
+PROGRESS's open issue: the `campaign` bot stalled on level 7, the Molten Floor (seed 1: 36 game
+minutes without the exit). Three causes, found by tracing the bot level by level:
+- **The boss keeps to its room** (`arpg/mod.rs`): a level's boss drops its aggro when the hero
+  leaves the room the way down is in, and walks home. One that chased the hero out stood
+  against a wall wherever it lost them (beyond the flow field a monster walks straight at the
+  hero), with the way down sealed and the bot waiting by it. A game fix, not a bot one: a
+  player met the same sealed exit and an empty room.
+- **The bot walks round rift gates** (`arpg/bot.rs`): its walks use its own copy of the level's
+  grid with every gate blocked (1.75 m round it). A walk through one folds the hero elsewhere,
+  often back toward the start; level 4 on seed 3 looped that way. The plain grid, then the room
+  graph, stay the fallbacks when the copy has no way.
+- **The bot walks round powder kegs:** kegs are solid but actors, which the level's grid leaves
+  out, so the bot planned through them; on level 4 (seed 3) it pressed into three for the rest
+  of the hour. The copy blocks standing kegs (0.9 m) too and is rebuilt when one goes up.
+- **Checked:** `pav_core/tests/levels.rs`: `the_boss_keeps_to_its_room` (level 7),
+  `the_bot_walks_round_rift_gates` (level 4) and `the_bot_walks_round_powder_kegs` (level 2,
+  seed 24: the one trap a search of 535 keg clusters on depths 2, 4 and 6 found without the
+  fix, and none with it; the test fails without the fix). Campaigns (`campaign scene=town
+  from=1 to=12 seconds=9000`), every seed through level 12:
+
+  | Seed | Levels 1-12 | Level 4 | Level 7 | Level 12 | Deaths |
+  |---|---|---|---|---|---|
+  | 1 | 114 min | 24.1 min, 30 deaths | 18.6 min | 43.3 min, 52 deaths | 116 |
+  | 2 | 94 min | 38.6 min, 56 deaths | 8.6 min | 20.6 min | 97 |
+  | 3 | 63 min | 20.8 min, 24 deaths | 9.3 min | 11.7 min | 43 |
+
+- **Left open:** levels 4 and 12 are the bot's grinds: it dies, walks back from the start and
+  wears the boss down (the boss doesn't heal). Balance, not a stall; PROGRESS lists it.
+
+## The game UI through the tools — 2026-10-19
+
+PROGRESS's open issue: the HUD, inventory, passive tree and touch controls were egui code in
+`pav_app`, so the tools could neither read them nor see them in a capture (doctrine 2, 3).
+- **`pav_ui`** (new crate): Shardfall's UI moved out of the app unchanged (`arpg_ui.rs`,
+  `arpg_items.rs`, `arpg_tree.rs`, `touch.rs`, with `Device`, `touch_style` and the hook games'
+  `game_lines`), so the window and the tools draw the same code. `pav_app` imports it.
+- **`headless.rs`:** `Headless` holds what the window holds (`GameUi`, `Touch`, the device) and
+  draws a frame on a fresh windowless egui context: three passes (windows size themselves from
+  the pass before), animation and tooltip delay at zero, one point per pixel. A frame gives a
+  `Reading`: every text with its top-left corner, sorted into reading order; the text on each
+  window's layer (read from egui's graphics before the pass ends, so a HUD line under a window
+  stays HUD), titled by its first line; the rest as HUD (drop shadows merged); and on touch the
+  placed controls with their rects. `Overlay` paints the frame's triangles over a capture with
+  egui-wgpu, on the capture's device and format.
+- **Tools:** `ui` returns the reading; `open=` / `close=` (`all`) toggle the inventory,
+  character, skills, tree and map, `device=mouse|pad|touch`, `width=`/`height=`, `hover=[x,y]`
+  shows a tooltip, `click=[x,y]` presses what is there and runs its game commands (a tick each,
+  as the window sends them), `image=true` draws the UI over the game. `capture` draws the UI
+  whenever a game runs (Shardfall, or a `pav_core::games` game's HUD lines); `ui=false` leaves
+  it out. `Session::render_ui` and `read_ui` do the work; `render` stays without UI (filmstrips,
+  previews, `see`). `pav_render::capture::render_to_rgba_with` takes the overlay.
+- **Decisions:** the UI's state (open windows, device) lives in the `Session`, so windows `ui`
+  opened stay open for later captures; on the live bridge a session lasts one request, so there
+  the tools draw the HUD from the live game, not the player's open windows. A fresh egui context
+  per frame keeps readings independent of earlier calls (a window always opens at its default
+  place). The pavilion's own HUD (course timers, pad notes, room cards) stays in `pav_app`.
+- **Budget:** the MCP tool list stays under its 48,000 characters by trimming help text in
+  `game_cmd`, `turntable`, `look`, `anim_preview`, `anim_edit`, `clip_import`, `mocap`,
+  `creature_edit` and `animsheet` (mostly argument details the help repeated).
+- **Checked:** `pav_tools/tests/game_ui.rs` (the town HUD's orbs, skill keys and townsfolk
+  labels; the inventory and tree windows by title; a click on Sort sorts; touch controls on a
+  phone-sized screen; a hook game's HUD lines; a capture's bottom band carries the HUD while the
+  middle stays the game's). Looked at captures of the town with the inventory open and of a
+  level on a phone with the touch fan.
+
+## Patched copies draw their own materials — 2026-10-19
+
+PROGRESS's open issue: copies of one asset whose patches bind different materials under the
+same key all drew the last-compiled one.
+- **Cause:** the view's material table keys an inline material by its owner and key
+  (`BUILTIN/box#skin`) and re-packs that row in place when its content changes, so a live edit
+  doesn't use up slots. Every patched copy of the stock box named the same owner, so they
+  shared one row and each compile overwrote it.
+- **Fix:** a patched copy owns its inline materials under its asset name and a hash of its
+  patch ops (`PropInstance::owner`: `BUILTIN/box~<fnv of the ops>`), carried to the view as
+  `PropFrame::owner` (was `asset`). Copies with the same patch still share a row, and a live
+  edit of the asset still re-packs each copy's row in place; only a changed patch takes a new
+  row.
+- **Checked:** `copies_patched_under_one_key_draw_their_own_materials` (`pav_view` build
+  tests: two boxes patched to brick and oak under one key get two rows, and drawing the second
+  leaves the first's row as it was). The Store Showcase's distinct-key check, which guarded the
+  workaround, is gone; its cubes keep their own keys.
+
+## A new session's check: environment, open work, stale docs — 2026-10-18
+
+The user asked a fresh cloud session to confirm the environment, find unfinished or planned
+work, and update the docs.
+- **Environment:** Rust 1.98.1 with the Linux, Windows-gnu and wasm32 targets; lavapipe Vulkan
+  (llvmpipe); Xvfb, mingw, Wine, wasm-bindgen 0.2.129 (Cargo.lock's), Playwright's Chromium
+  for `check-wgsl.sh`. The start hook had built `pav`; `pav gpu`, a capture and `play
+  scene=starter bot=true seeds=3` (3/3 won) work. `cargo test --workspace`: 442 pass, 2
+  ignored; `cargo fmt --check` clean; the wasm clippy check passes (with `-D warnings` it fails
+  on three wasm-only `drop_non_drop` lints in `pav_tools`, existing).
+- **Open work:** no open PRs or issues, and the branch matched `main`. What remains is the
+  user's (co-op on hold, S3b's verdict, the sibling sessions for S4 and S5), armed (S6 and the
+  store's triggers), or PROGRESS's open issues.
+- **Campaign, re-measured** (`campaign scene=town seed=1 from=1 to=12 seconds=3600`): levels
+  1-6 in 24.1 game minutes (level 4: 9.6 min and 30 deaths), then 36 minutes on level 7, the
+  Molten Floor, without opening the exit (47 deaths in all, hero level 13). The level-4 stall
+  PROGRESS listed has been gone since asset plan 4.3 re-rolled the levels; the stall is now
+  level 7's.
+- **Docs:** PROGRESS's open issue now names level 7. The S3b review page no longer opens and
+  isn't in the user's artifact list, so PROGRESS and ESCALATIONS say how to rebuild it.
+  `docs/AGENT_ASSET_STORE.md`'s status line said S3-S5 "come next"; it now says they are
+  built and lists what is pending.
+
 ## Co-op plan on hold — 2026-10-17
 
 The user put co-op on hold: "don't scrap it, just not something we are going to do right now."
@@ -3391,8 +4470,6 @@ guard alert. Tests: tests/vehicles.rs (5), tests/genre.rs (4).
 - Stealth: a guard that glimpses you stops sweeping (no forgiveness); SPOTTED counts as a fall.
 - Bullet hell: score only counts once you leave START; player shots hit in 3D (targets near 1.1 m).
 - Determinism across machines, Mac, other browsers: out of scope (DESIGN §16).
-- Copies of one asset whose patches bind different materials under the same material key draw
-  the last-compiled one (material rows are keyed by asset and key): give each its own key.
 
 ## Decisions (M10)
 - Bridge requests swap the live `Sim` into a `Session` and back on the sim thread (no copies);

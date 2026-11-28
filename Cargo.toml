@@ -14,6 +14,7 @@ pav_core = { path = "crates/pav_core" }
 pav_render = { path = "crates/pav_render" }
 pav_view = { path = "crates/pav_view" }
 pav_tools = { path = "crates/pav_tools" }
+pav_ui = { path = "crates/pav_ui" }
 pav_audio = { path = "crates/pav_audio" }
 pav_kit = { path = "crates/pav_kit" }
 pav_front = { path = "crates/pav_front" }

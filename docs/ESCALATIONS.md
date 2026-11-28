@@ -6,6 +6,14 @@ unanswered, and every call made without a response. Newest first.
 Each entry: the date, the principle or approval involved, the question, what was decided and by
 whom (the user, or the agent after 15 minutes without a response), and the PR.
 
+## 2026-10-27 — Vercel: deploy on merge again?
+- **Question:** `CLAUDE.md` (2026-10-22) said never re-enable automatic deployments, and the user
+  now said a merge should update the site. Main only with no-op builds skipped, or deploy only
+  on request?
+- **Decided by:** the user, in chat: main only, skipping builds that can't change the game.
+- **PR:** the PR that adds `scripts/vercel-ignore.sh`.
+- **Superseded** 2026-11-02: the user retired Vercel (`docs/HISTORY.md`).
+
 ## 2026-10-16 — Co-op plan: three rulings
 - **Questions** (asked in chat with `docs/COOP_PLAN.md`, §12):
   - E1: where does a public signaling server run? An account, and any small cost, are the
@@ -31,6 +39,11 @@ whom (the user, or the agent after 15 minutes without a response), and the PR.
 - **Asked:** in chat, with the review page https://claude.ai/artifact/VjP2RUbwaSJ3ggXkrJJnQs
   (one verdict per figure: "reads well" or "joints read badly"; verdicts reach the agent).
 - **Decided by:** pending user. S3b was built around it and merged rigid (#64).
+- **Later (2026-10-18):** the review page no longer opens from a session and isn't in the
+  user's artifact list, so no verdict can arrive through it. The question stands; the page can
+  be rebuilt from `animsheet` sheets with `scripts/review_page.py` when the user wants it.
+- **Later (2026-10-21):** the page is back in the user's artifact list and opens; its
+  `verdicts` collection is empty. The question stands, still with no default.
 
 ## 2026-10-15 — S3, S3b, S4 and S5 built despite S1's "no" (the user's call)
 - **Question:** S1's "no" still stands, and the store design (§13) builds nothing after it. Build

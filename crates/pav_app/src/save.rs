@@ -101,11 +101,44 @@ pub struct Prefs {
     pub quality: crate::quality::Quality,
     /// The touch tips were swiped away (they do not come back).
     pub tips_seen: bool,
+    /// The language chosen in the Language menu (native builds; the browser keeps it under
+    /// `lang:` and the page's path, as AI Hub Languages v1 asks).
+    pub lang: Option<String>,
+    /// Controller prompts: PlayStation's symbols (the default) or Xbox's letters.
+    pub pad_style: pav_ui::glyph::PadStyle,
+    /// The controller rumbles (52in1 scales it by the player's own vibration setting too).
+    pub vibration: bool,
+    /// The game's own sound effects volume, 0 to 1 (52in1's effects volume multiplies it).
+    pub effects: f32,
+    /// How big menus and the HUD are, on top of the screen's own scale: 0.85, 1 or 1.2.
+    pub ui_size: f32,
+    /// A DualSense in 52in1: the game's own Motion aim (turning the controller turns the aim).
+    /// None until the player picks: on when their 52in1 Motion aim is (`motion::chosen`).
+    pub motion_aim: Option<bool>,
+    pub motion_sensitivity: crate::motion::Sensitivity,
+    /// A DualSense in 52in1: short cues from the controller's speaker, where 52in1 allows it.
+    pub pad_speaker: bool,
+    /// In 52in1: Shout to roar (a shout into the microphone casts War Cry). None until the
+    /// player picks: on once 52in1 allows games the microphone (`voice::on`).
+    pub shout_roar: Option<bool>,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { auto_attack: true, quality: Default::default(), tips_seen: false }
+        Self {
+            auto_attack: true,
+            quality: Default::default(),
+            tips_seen: false,
+            lang: None,
+            pad_style: Default::default(),
+            vibration: true,
+            effects: 1.0,
+            ui_size: 1.0,
+            motion_aim: None,
+            motion_sensitivity: Default::default(),
+            pad_speaker: true,
+            shout_roar: None,
+        }
     }
 }
 

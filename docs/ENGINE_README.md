@@ -6,9 +6,11 @@ movement, physics, procedural animation, visual effects, rendering styles, and g
 Everything is generated from code, every parameter can be tuned live, and agents can drive
 the game through the same tools a person uses.
 
-Play [Shardfall](https://shardfall-eight.vercel.app), or open the
-[Pavilion tech demo](https://shardfall-eight.vercel.app/?scene=world). Use recent Chrome
-or Edge with WebGPU and hardware acceleration enabled. Phones and tablets play by touch (Chrome
+Play Shardfall in the browser from one self-contained file: `scripts/build-web.sh
+--single-file` writes `target/web/shardfall.html`, which runs from disk (add `?scene=world` to
+its address for the Pavilion tech demo). Use recent Chrome or Edge with WebGPU and hardware
+acceleration enabled. Native builds: `scripts/build-windows.sh` (Windows `.exe`) and
+`cargo build --profile dist -p pav_app` (Linux, `target/dist/shardfall`). Phones and tablets play by touch (Chrome
 on Android, Safari on iOS 26 or later): drag anywhere to move, attacks are automatic, and the
 buttons in the corner dodge, cast and drink.
 
@@ -58,11 +60,13 @@ still there: Esc menu → Load scene → `world` (or `shardfall.exe --scene worl
 | Esc | menu (difficulty sliders for play-testing, new hero, Look & filters) |
 
 Items drop as you fight (walk over magic+ items or click their names); hover an item to compare
-it with what you wear. Gamepad: X Y B RB LB RT skills, A dodge, D-pad up potion, D-pad right use,
-D-pad left map, D-pad down the hero's panels (LB / RB switch between inventory, character,
-skills and passive tree). With a window open, the stick moves a cursor: A clicks, X
-right-clicks, hold Y for shift (take a whole path in the tree), the right stick scrolls and
-zooms, B closes. Start opens the menu, which works the same way.
+it with what you wear. **Controller** (made for a DualSense on a TV; any pad in the standard
+layout works, and Settings switches the prompts to Xbox's letters): Square, Triangle, Circle,
+R1, L1, R2 skills, Cross dodge, D-pad up potion, D-pad right use, D-pad left or the touchpad map,
+D-pad down the hero's panels (L1 / R1 turn them), Options the menu. In menus the D-pad moves
+between items, Cross takes, Square is the item's other action, Circle goes back. Prompts on
+screen follow what you used last: the pad's buttons, or keys and mouse buttons. **Couch co-op:**
+up to three friends join on controllers of their own (Cross), and leave by holding Options.
 
 ## Playing
 Windows: run `shardfall.exe`. It writes `shardfall.toml` next to itself on first start (Vulkan by
@@ -119,29 +123,23 @@ scripts/build-web.sh          # browser build -> target/web (WebAssembly + WebGP
 python3 -m http.server -d target/web 8000   # then open http://localhost:8000
 ```
 
-## Deploying to Vercel
+## Browser build
 
-Import [`michaelcrosato/shardfall`](https://github.com/michaelcrosato/shardfall) into Vercel.
-The root `vercel.json` selects the **Other** framework, installs the pinned Rust and
-wasm-bindgen tools through `scripts/build-vercel.sh`, and serves `target/web/` as a
-static WebAssembly game. No environment variables or backend services are needed.
-
-With an authenticated Vercel CLI, deploy from the repository root:
+There is no hosted site. For playing and testing, build one self-contained page:
 
 ```sh
-vercel link --project shardfall --yes
-vercel deploy --prod --yes
+scripts/build-web.sh --single-file   # -> target/web/shardfall.html, runs from file://
 ```
 
-To build and try the same output locally:
+Or build the multi-file version and serve it:
 
 ```sh
-scripts/build-vercel.sh
+scripts/build-web.sh
 python3 -m http.server -d target/web 8000
 ```
 
-Use recent Chrome or Edge with WebGPU and hardware acceleration enabled. Open `/?scene=world`
-for the tech demo or `/?room=drift` for a particular room. Saves stay in each browser's local
+Use recent Chrome or Edge with WebGPU and hardware acceleration enabled. Add `?scene=world` to
+the address for the tech demo or `?room=drift` for a particular room. Saves stay in each browser's local
 storage; visiting a different site address uses a separate save.
 
 ## Agent tools

@@ -3,7 +3,7 @@
 use egui::{Color32, RichText};
 
 use crate::boot::{StageStatus, diag};
-use crate::input::{Device, guide};
+use crate::input::Device;
 
 pub struct OverlayInfo<'a> {
     pub fps: f32,
@@ -22,6 +22,7 @@ pub struct OverlayInfo<'a> {
     pub render_scale: f32,
 }
 
+#[derive(Clone, Debug)]
 pub enum MenuAction {
     Resume,
     Reset,
@@ -33,10 +34,6 @@ pub enum MenuAction {
     Tuning,
     /// The Look & Filters window.
     Look,
-    /// The live animation workspace.
-    AnimationStudio,
-    AssetStudio,
-    CreatureStudio,
     /// How the room you are in works (the station guide; outside rooms the field guide).
     Guide,
     /// Every word and every room's ask-for-it phrases.
@@ -49,6 +46,14 @@ pub enum MenuAction {
     TownPortal,
     /// The browser's full screen.
     Fullscreen,
+    /// One of the engine's tools (the plaza's stations as a panel).
+    Tool(pav_ui::tools::Tool),
+    /// To the pavilion's plaza, where the game opens and the tools stand.
+    Pavilion,
+    /// Another page of the pause menu.
+    Page(crate::menu::Page),
+    /// The Language window.
+    Language,
 }
 
 pub fn boot_panel(ctx: &egui::Context, open: &mut bool) {
@@ -134,139 +139,56 @@ pub fn crash_banner(root: &mut egui::Ui, msg: &str) {
     });
 }
 
-pub fn hint_bar(ctx: &egui::Context, text: &str) {
-    egui::Area::new(egui::Id::new("hints")).anchor(egui::Align2::CENTER_BOTTOM, [0.0, -8.0]).show(ctx, |ui| {
-        ui.label(
-            RichText::new(text).small().color(Color32::from_white_alpha(200)).background_color(Color32::from_black_alpha(110)),
+/// Prompts as the device's glyphs: along the bottom (the pavilion), or in play a column in the
+/// bottom right corner, clear of the orbs, the skill bar and the experience bar.
+pub fn hint_bar(ctx: &egui::Context, prompts: &[pav_ui::glyph::Prompt], style: pav_ui::glyph::PadStyle, in_play: bool) {
+    if prompts.is_empty() {
+        return;
+    }
+    let screen = ctx.content_rect();
+    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Background, egui::Id::new("hints")));
+    let color = Color32::from_white_alpha(215);
+    if in_play {
+        let h = 18.0;
+        for (i, prompt) in prompts.iter().rev().enumerate() {
+            let at = screen.right_bottom() - egui::vec2(14.0, 14.0 + i as f32 * (h + 8.0));
+            pav_ui::glyph::row(&p, at, egui::Align2::RIGHT_BOTTOM, std::slice::from_ref(prompt), h, style, color);
+        }
+    } else {
+        pav_ui::glyph::row(
+            &p,
+            screen.center_bottom() - egui::vec2(0.0, 14.0),
+            egui::Align2::CENTER_BOTTOM,
+            prompts,
+            18.0,
+            style,
+            color,
         );
-    });
+    }
 }
 
-pub fn guide_panel(ctx: &egui::Context, device: Device, game: bool) {
-    egui::Area::new(egui::Id::new("guide")).anchor(egui::Align2::LEFT_BOTTOM, [10.0, -30.0]).show(ctx, |ui| {
+/// The controls, bottom left, for the first seconds: the device's own glyphs.
+pub fn guide_panel(ctx: &egui::Context, device: Device, game: bool, style: pav_ui::glyph::PadStyle) {
+    egui::Area::new(egui::Id::new("guide")).anchor(egui::Align2::LEFT_BOTTOM, [10.0, -40.0]).show(ctx, |ui| {
         egui::Frame::popup(ui.style()).show(ui, |ui| {
             ui.label(
                 RichText::new(match device {
-                    Device::KeyboardMouse => "Controls (keyboard + mouse)",
-                    Device::Gamepad => "Controls (gamepad)",
-                    Device::Touch => "Controls (touch)",
+                    Device::KeyboardMouse => pav_core::t!("menu.controls.keyboard"),
+                    Device::Gamepad => pav_core::t!("menu.controls.gamepad"),
+                    Device::Touch => pav_core::t!("menu.controls.touch"),
                 })
                 .strong(),
             );
-            egui::Grid::new("guide_grid").show(ui, |ui| {
-                for (a, k) in if game { crate::input::game_guide(device) } else { guide(device) } {
-                    ui.label(*a);
-                    ui.label(RichText::new(*k).monospace());
+            let rows = if game { crate::input::game_rows(device) } else { crate::input::room_rows(device) };
+            egui::Grid::new("guide_grid").spacing([12.0, 6.0]).show(ui, |ui| {
+                for (glyphs, what) in rows {
+                    crate::menu::glyph_cell(ui, &glyphs, 20.0, style);
+                    ui.label(what);
                     ui.end_row();
                 }
             });
         });
     });
-}
-
-pub fn pause_menu(
-    ctx: &egui::Context,
-    device: Device,
-    scene: &str,
-    difficulty: Option<&mut pav_core::arpg::Difficulty>,
-) -> Option<MenuAction> {
-    let mut action = None;
-    let game = difficulty.is_some();
-    egui::Window::new("Paused")
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-        .collapsible(false)
-        .resizable(false)
-        .show(ctx, |ui| {
-            ui.label(format!("Room: {scene}"));
-            ui.horizontal(|ui| {
-                if ui.button("Resume (Esc)").clicked() {
-                    action = Some(MenuAction::Resume);
-                }
-                if ui.button("Rooms (F2)").clicked() {
-                    action = Some(MenuAction::Rooms);
-                }
-                if ui.button("Room info").clicked() {
-                    action = Some(MenuAction::RoomCard);
-                }
-                if ui.button("Reset scene").clicked() {
-                    action = Some(MenuAction::Reset);
-                }
-                if ui.button("Tuning (F1)").clicked() {
-                    action = Some(MenuAction::Tuning);
-                }
-                if ui
-                    .button("Look & filters")
-                    .on_hover_text("Pixel art, cel shading, outlines, palettes, grading and more, on the whole scene, the characters & objects or the environment")
-                    .clicked()
-                {
-                    action = Some(MenuAction::Look);
-                }
-                if ui.button("Animation Studio").clicked() {
-                    action = Some(MenuAction::AnimationStudio);
-                }
-                if ui.button("Object Studio").clicked() {
-                    action = Some(MenuAction::AssetStudio);
-                }
-                if ui.button("Creature Studio").clicked() {
-                    action = Some(MenuAction::CreatureStudio);
-                }
-                if !game
-                    && ui
-                        .button("How it works (H)")
-                        .on_hover_text("The station guide of the room you are in: how it works, where games use it, how to ask for it")
-                        .clicked()
-                {
-                    action = Some(MenuAction::Guide);
-                }
-                if !game && ui.button("Field guide").on_hover_text("Every word, and what to ask for in every room").clicked() {
-                    action = Some(MenuAction::FieldGuide);
-                }
-                if ui.button("Feel metrics").clicked() {
-                    action = Some(MenuAction::Feel);
-                }
-                if ui.button("Physics stats").clicked() {
-                    action = Some(MenuAction::Physics);
-                }
-                if ui.button("Screenshot (F12)").clicked() {
-                    action = Some(MenuAction::Screenshot);
-                }
-                if ui.button("Quit").clicked() {
-                    action = Some(MenuAction::Quit);
-                }
-            });
-            let difficulty_shown = difficulty.is_some();
-            if let Some(d) = difficulty {
-                ui.separator();
-                crate::arpg_ui::difficulty_ui(ui, d);
-                ui.horizontal(|ui| {
-                    if ui.button("New hero").on_hover_text("Erase the saved hero and start again in Emberwatch").clicked() {
-                        action = Some(MenuAction::NewHero);
-                    }
-                    ui.label(RichText::new("The hero is saved on every trip and on quit.").small().weak());
-                });
-            }
-            ui.separator();
-            ui.label(RichText::new("Load scene").strong());
-            for (name, about) in pav_core::scenes::menu() {
-                ui.horizontal(|ui| {
-                    if ui.button(name).clicked() {
-                        action = Some(MenuAction::LoadScene(name.to_string()));
-                    }
-                    ui.label(RichText::new(about).small());
-                });
-            }
-            ui.separator();
-            ui.label(RichText::new("Controls").strong());
-            egui::Grid::new("menu_guide").show(ui, |ui| {
-                for (a, k) in if difficulty_shown { crate::input::game_guide(device) } else { guide(device) } {
-                    ui.label(*a);
-                    ui.label(RichText::new(*k).monospace());
-                    ui.end_row();
-                }
-            });
-            ui.label(RichText::new("System keys: F1 tuning · F2 rooms · F3 diagnostics · F4 leave room · F5 reset room · F6 pause · F7 step · F8/F9 speed · F10 edit mode · F11 fullscreen · F12 screenshot · hold Backspace rewind").small().weak());
-        });
-    action
 }
 
 pub fn toast(ctx: &egui::Context, msg: &str) {
@@ -274,34 +196,6 @@ pub fn toast(ctx: &egui::Context, msg: &str) {
         egui::Frame::popup(ui.style()).show(ui, |ui| {
             ui.label(msg);
         });
-    });
-}
-
-/// Touch screens: bigger targets, a little bigger text, thicker scroll bars, and dragging
-/// scrolls. `on = false` puts the desktop sizes back.
-pub fn touch_style(ctx: &egui::Context, on: bool) {
-    use egui::{FontId, TextStyle};
-    ctx.all_styles_mut(|s| {
-        s.spacing = egui::style::Spacing::default();
-        s.text_styles = egui::style::default_text_styles();
-        if on {
-            let sp = &mut s.spacing;
-            sp.interact_size = egui::vec2(44.0, 34.0);
-            sp.button_padding = egui::vec2(12.0, 7.0);
-            sp.item_spacing = egui::vec2(10.0, 8.0);
-            sp.slider_width = 170.0;
-            sp.icon_width = 20.0;
-            sp.icon_width_inner = 12.0;
-            sp.combo_height = 320.0;
-            sp.scroll = egui::style::ScrollStyle::solid();
-            sp.scroll.bar_width = 8.0;
-            for (style, size) in
-                [(TextStyle::Body, 15.0), (TextStyle::Button, 15.0), (TextStyle::Small, 12.0), (TextStyle::Heading, 20.0)]
-            {
-                s.text_styles.insert(style, FontId::proportional(size));
-            }
-            s.interaction.tooltip_delay = 0.35;
-        }
     });
 }
 
@@ -336,141 +230,31 @@ pub fn touch_tips(ctx: &egui::Context, game: bool, swipes: &mut crate::touch::Sw
         |ui| {
             egui::Frame::popup(ui.style()).corner_radius(14.0).inner_margin(14.0).show(ui, |ui| {
                 ui.set_max_width(300.0);
-                ui.label(RichText::new("Playing by touch").strong().size(17.0));
+                ui.label(RichText::new(pav_core::t!("touch.tips")).strong().size(17.0));
                 let tips: &[(&str, &str)] = if game {
                     &[
-                        ("Move", "drag anywhere"),
-                        ("Attack", "automatic"),
-                        ("Skills", "tap, or drag to aim"),
-                        ("Messages", "swipe away"),
-                        ("Windows", "tap outside to close"),
+                        ("controls.move", "touch.tips.move"),
+                        ("controls.attack", "touch.tips.attack"),
+                        ("controls.skills", "touch.tips.skills"),
+                        ("touch.tips.messages", "touch.tips.messages.how"),
+                        ("touch.tips.windows", "touch.tips.windows.how"),
                     ]
                 } else {
-                    &[("Move", "drag anywhere"), ("Jump, bomb, duck", "the corner buttons"), ("Messages", "swipe away")]
+                    &[
+                        ("controls.move", "touch.tips.move"),
+                        ("touch.tips.jump", "touch.tips.jump.how"),
+                        ("touch.tips.messages", "touch.tips.messages.how"),
+                    ]
                 };
                 egui::Grid::new("touch_tips_grid").spacing([12.0, 4.0]).show(ui, |ui| {
                     for (a, k) in tips {
-                        ui.label(RichText::new(*a).strong());
-                        ui.label(RichText::new(*k).weak());
+                        ui.label(RichText::new(pav_core::lines::text(a, &[])).strong());
+                        ui.label(RichText::new(pav_core::lines::text(k, &[])).weak());
                         ui.end_row();
                     }
                 });
-                ui.label(RichText::new("Swipe this away to play").small().color(Color32::from_rgb(255, 214, 150)));
+                ui.label(RichText::new(pav_core::t!("touch.tips.dismiss")).small().color(Color32::from_rgb(255, 214, 150)));
             });
         },
     );
-}
-
-/// Settings the touch menu changes in place.
-pub struct TouchMenu<'a> {
-    pub prefs: &'a mut crate::save::Prefs,
-    pub show_fps: &'a mut bool,
-    /// Shardfall's difficulty (None outside the game).
-    pub difficulty: Option<&'a mut pav_core::arpg::Difficulty>,
-    /// Somewhere a town portal can leave from.
-    pub portal: bool,
-    /// The scene's resolution now (percent of the screen's).
-    pub scale: f32,
-}
-
-/// The pause menu on touch screens: a column of big buttons, the settings that matter on a
-/// phone, and the rest folded away.
-pub fn touch_menu(ctx: &egui::Context, scene: &str, m: TouchMenu) -> Option<MenuAction> {
-    let mut action = None;
-    let screen = ctx.content_rect();
-    let w = (screen.width() - 32.0).min(380.0);
-    let game = m.difficulty.is_some();
-    egui::Window::new("Paused")
-        .title_bar(false)
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-        .collapsible(false)
-        .resizable(false)
-        .min_width(w)
-        .max_width(w)
-        .show(ctx, |ui| {
-            // (A scroll area that shrinks to fit: the window's own would keep its full height.)
-            egui::ScrollArea::vertical()
-                .max_height(screen.height() - 40.0)
-                .show(ui, |ui| touch_menu_body(ui, w, scene, game, m, &mut action));
-        });
-    action
-}
-
-fn touch_menu_body(ui: &mut egui::Ui, w: f32, scene: &str, game: bool, m: TouchMenu, action: &mut Option<MenuAction>) {
-    ui.set_width(w);
-    let big = |ui: &mut egui::Ui, text: &str| ui.add_sized([w, 42.0], egui::Button::new(RichText::new(text).size(16.0)));
-    ui.vertical_centered(|ui| ui.label(RichText::new("Paused").heading()));
-    if big(ui, "Resume").clicked() {
-        *action = Some(MenuAction::Resume);
-    }
-    if m.portal && big(ui, "Town portal").clicked() {
-        *action = Some(MenuAction::TownPortal);
-    }
-    ui.separator();
-    if game {
-        let on = m.prefs.auto_attack;
-        let label = if on { "Auto-attack: on" } else { "Auto-attack: off" };
-        if ui.add_sized([w, 38.0], egui::Button::new(label).selected(on)).clicked() {
-            m.prefs.auto_attack = !on;
-        }
-    }
-    ui.label(RichText::new(format!("Graphics (drawing {:.0}% of the screen's pixels)", m.scale * m.scale * 100.0)).small());
-    ui.horizontal(|ui| {
-        let bw = (w - 3.0 * ui.spacing().item_spacing.x) / 4.0;
-        for q in crate::quality::Quality::ALL {
-            if ui.add_sized([bw, 36.0], egui::Button::new(q.name()).selected(m.prefs.quality == q)).clicked() {
-                m.prefs.quality = q;
-            }
-        }
-    });
-    ui.horizontal(|ui| {
-        let bw = (w - ui.spacing().item_spacing.x) / 2.0;
-        if ui.add_sized([bw, 36.0], egui::Button::new("Show FPS").selected(*m.show_fps)).clicked() {
-            *m.show_fps = !*m.show_fps;
-        }
-        if ui.add_sized([bw, 36.0], egui::Button::new("Full screen")).clicked() {
-            *action = Some(MenuAction::Fullscreen);
-        }
-    });
-    ui.separator();
-    egui::CollapsingHeader::new("More").show(ui, |ui| {
-        if let Some(d) = m.difficulty {
-            crate::arpg_ui::difficulty_ui(ui, d);
-            if ui.button("New hero").clicked() {
-                *action = Some(MenuAction::NewHero);
-            }
-            ui.separator();
-        }
-        ui.horizontal_wrapped(|ui| {
-            for (label, a) in [
-                ("Look & filters", MenuAction::Look),
-                ("Rooms", MenuAction::Rooms),
-                ("Reset scene", MenuAction::Reset),
-                ("Tuning", MenuAction::Tuning),
-                ("Feel metrics", MenuAction::Feel),
-            ] {
-                if ui.button(label).clicked() {
-                    *action = Some(a);
-                }
-            }
-            if !game && ui.button("How it works").clicked() {
-                *action = Some(MenuAction::Guide);
-            }
-        });
-        ui.label(RichText::new(format!("Load scene (now: {scene})")).strong());
-        ui.horizontal_wrapped(|ui| {
-            for (name, about) in pav_core::scenes::menu() {
-                if ui.button(name).on_hover_text(about).clicked() {
-                    *action = Some(MenuAction::LoadScene(name.to_string()));
-                }
-            }
-        });
-        ui.label(RichText::new("Controls").strong());
-        for (a, k) in if game { crate::input::game_guide(Device::Touch) } else { guide(Device::Touch) } {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(*a).strong());
-                ui.label(*k);
-            });
-        }
-    });
 }

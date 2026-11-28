@@ -8,7 +8,8 @@
 //! - Attacks are automatic: the first skill strikes the nearest foe in reach, and while the
 //!   stick is still the hero steps in to one that is fighting it ([`pick_target`]).
 //! - Temporary things on screen (messages, banners, notes, the minimap) are swiped away
-//!   ([`Swipes`]); a tap on the open game closes windows.
+//!   ([`Swipes`]); a tap on the open game closes windows, and so does a flick across a window
+//!   (sideways, quick: the passive tree, which pans by dragging, keeps it).
 //! - A touch that lands on a window goes to egui as its pointer.
 //!
 //! Positions are egui points (CSS pixels in the browser).
@@ -53,6 +54,9 @@ const HOLD: f32 = 0.32;
 const STICK_R: f32 = 56.0;
 /// How far a skill drag goes for a ground skill's full range.
 const AIM_DRAG: f32 = 110.0;
+/// A flick that sends a window away: this far sideways (points), within `FLICK_TIME` seconds.
+const FLICK: f32 = 110.0;
+const FLICK_TIME: f32 = 0.45;
 /// A tap: shorter than this and moving less than `TAP_SLOP`.
 const TAP_TIME: f32 = 0.3;
 const TAP_SLOP: f32 = 14.0;
@@ -78,6 +82,10 @@ struct Finger {
     frames: u32,
     /// Furthest it has been from where it started.
     travel: f32,
+    /// The window it landed on (egui's layer), if any.
+    layer: Option<egui::LayerId>,
+    /// It landed on a slider: moving sideways slides it, never flicks the window away.
+    slides: bool,
 }
 
 impl Finger {
@@ -135,6 +143,8 @@ pub struct Intent {
     pub ui: Vec<Control>,
     /// A tap on the open game (closes windows).
     pub world_tap: bool,
+    /// A window flicked away sideways: the layer it was on.
+    pub flicked: Option<egui::LayerId>,
 }
 
 /// What the controls show this frame.
@@ -161,13 +171,15 @@ pub struct Touch {
     /// Skills let go after aiming by hand: the slot and the drag (points, screen axes).
     flicks: Vec<(u8, EVec2)>,
     world_tap: bool,
+    flicked: Option<egui::LayerId>,
     pub swipes: Swipes,
 }
 
 impl Touch {
-    /// A new finger. `ui` is the order of the egui layer under it, if any. Returns true when
-    /// egui should get this touch.
-    pub fn down(&mut self, id: u64, pos: Pos2, ui: Option<egui::Order>) -> bool {
+    /// A new finger. `layer` is the egui layer under it, if any. Returns true when egui should
+    /// get this touch.
+    pub fn down(&mut self, id: u64, pos: Pos2, layer: Option<egui::LayerId>) -> bool {
+        let ui = layer.map(|l| l.order);
         let stick_free = !self.fingers.values().any(|f| f.owner == Owner::Stick);
         let owner = if let Some(p) = self.placed.iter().find(|p| p.top && p.hit(pos)) {
             self.downs.push(p.control);
@@ -187,7 +199,10 @@ impl Touch {
         } else {
             Owner::World
         };
-        self.fingers.insert(id, Finger { owner, start: pos, pos, anchor: pos, t0: Instant::now(), frames: 0, travel: 0.0 });
+        self.fingers.insert(
+            id,
+            Finger { owner, start: pos, pos, anchor: pos, t0: Instant::now(), frames: 0, travel: 0.0, layer, slides: false },
+        );
         if owner == Owner::Egui && self.egui_finger.is_none() {
             self.egui_finger = Some(id);
         }
@@ -195,6 +210,13 @@ impl Touch {
     }
 
     /// A finger moved. Returns true when egui should get it.
+    /// The finger `id` landed on a slider (`padnav::slider_at`): no flick.
+    pub fn on_slider(&mut self, id: u64) {
+        if let Some(f) = self.fingers.get_mut(&id) {
+            f.slides = true;
+        }
+    }
+
     pub fn moved(&mut self, id: u64, pos: Pos2) -> bool {
         let Some(f) = self.fingers.get_mut(&id) else { return false };
         f.pos = pos;
@@ -239,6 +261,14 @@ impl Touch {
             }
             Owner::Swipe(s) => self.swipes.release(s, pos - f.start, f.quick(), f.tap() && !cancelled),
             Owner::Stick | Owner::World if f.tap() && !cancelled => self.world_tap = true,
+            Owner::Egui if !cancelled && !f.slides && (f.age() < FLICK_TIME || f.frames <= 1) => {
+                // A quick sideways flick across a window sends it away (quick: in time, or
+                // within a frame, however slow the frame).
+                let d = pos - f.start;
+                if d.x.abs() > FLICK && d.x.abs() > 2.0 * d.y.abs() {
+                    self.flicked = f.layer;
+                }
+            }
             _ => {}
         }
         f.owner == Owner::Egui
@@ -248,6 +278,11 @@ impl Touch {
     #[cfg(test)]
     fn is_egui_pointer(&self, id: u64) -> bool {
         self.egui_finger == Some(id)
+    }
+
+    /// The controls as drawn last frame.
+    pub fn placed(&self) -> &[Placed] {
+        &self.placed
     }
 
     /// Lets go of everything (the window lost focus).
@@ -287,8 +322,12 @@ impl Touch {
         for f in self.fingers.values_mut() {
             f.frames += 1;
         }
-        let mut it =
-            Intent { move_axis: self.stick_axis(), world_tap: std::mem::take(&mut self.world_tap), ..Default::default() };
+        let mut it = Intent {
+            move_axis: self.stick_axis(),
+            world_tap: std::mem::take(&mut self.world_tap),
+            flicked: self.flicked.take(),
+            ..Default::default()
+        };
         let downs = std::mem::take(&mut self.downs);
         let taps = std::mem::take(&mut self.taps);
         let flicks = std::mem::take(&mut self.flicks);
@@ -345,7 +384,7 @@ impl Touch {
             } else {
                 sl.range.clamp(3.0, 12.0)
             };
-            Some(feet + dir * far)
+            Some(assist_aim(feet, dir, feet + dir * far, &foes, sl.ground, sl.range))
         };
         // Skills.
         for s in 0..6u8 {
@@ -455,15 +494,21 @@ impl Touch {
                 Some(g) => self.game_fan(&p, g, v, &fan, &mut placed),
                 None => {
                     let buttons = [
-                        (Control::Jump, c, 34.0, "JUMP"),
-                        (Control::Bomb, fan.inner(180.0), 25.0, "BOMB"),
-                        (Control::Crouch, fan.inner(225.0), 24.0, "DUCK"),
-                        (Control::Interact, fan.inner(270.0), 24.0, "USE"),
+                        (Control::Jump, c, 34.0, "touch.jump"),
+                        (Control::Bomb, fan.inner(180.0), 25.0, "touch.bomb"),
+                        (Control::Crouch, fan.inner(225.0), 24.0, "touch.duck"),
+                        (Control::Interact, fan.inner(270.0), 24.0, "touch.use"),
                     ];
                     for (ctl, pos, r, label) in buttons {
                         let r = r * k;
                         round_button(&p, pos, r, down(ctl).is_some(), 1.0);
-                        p.text(pos, Align2::CENTER_CENTER, label, FontId::proportional(11.0 * k), Color32::from_white_alpha(220));
+                        p.text(
+                            pos,
+                            Align2::CENTER_CENTER,
+                            pav_core::t!(label),
+                            FontId::proportional(11.0 * k),
+                            Color32::from_white_alpha(220),
+                        );
                         placed.push(Placed {
                             control: ctl,
                             rect: Rect::from_center_size(pos, EVec2::splat(r * 2.0)),
@@ -539,7 +584,7 @@ impl Touch {
                     p.text(
                         pos - EVec2::new(0.0, r + 12.0),
                         Align2::CENTER_CENTER,
-                        "cancel",
+                        pav_core::t!("touch.cancel"),
                         FontId::proportional(11.0),
                         Color32::WHITE,
                     );
@@ -561,17 +606,18 @@ impl Touch {
         if let Some(s) = g.near.and_then(|i| g.spots.get(i)) {
             use pav_core::arpg::SpotKind as K;
             let what = match s.kind {
-                K::Vendor => "Trade",
-                K::Stash => "Stash",
-                K::Portal => "Travel",
-                K::Exhibit => "Examine",
-                K::Exit => "Descend",
-                K::Gamble => "Gamble",
-                K::Alchemist => "Brew",
-                K::Chest => "Open",
-                K::Hero => "Meet",
+                K::Vendor => pav_core::t!("spot.button.trade"),
+                K::Stash => pav_core::t!("spot.button.stash"),
+                K::Portal => pav_core::t!("spot.button.travel"),
+                K::Exhibit => pav_core::t!("spot.button.examine"),
+                K::Exit => pav_core::t!("spot.button.descend"),
+                K::Gamble => pav_core::t!("spot.button.gamble"),
+                K::Alchemist => pav_core::t!("spot.button.brew"),
+                K::Chest => pav_core::t!("spot.button.chest"),
+                K::Hero => pav_core::t!("spot.button.hero"),
+                K::Gate => pav_core::t!("spot.button.gate"),
             };
-            let w = (what.len() as f32 * 8.5 + 34.0) * k;
+            let w = (pav_core::lines::width(&what) as f32 * 8.5 + 34.0) * k;
             let rect = Rect::from_center_size(pp + EVec2::new(-34.0 * k - w * 0.5, 0.0), EVec2::new(w, 38.0 * k));
             let alpha = if down(Control::Use).is_some() { 255 } else { 225 };
             p.rect_filled(rect, 19.0 * k, Color32::from_rgba_unmultiplied(255, 214, 140, alpha));
@@ -740,6 +786,30 @@ pub fn pick_target(me: Vec3, stick: Vec2, foes: &[Foe], reach: f32) -> Option<(u
 
 // --------------------------------------------------------------------------------- swipes
 
+/// Aim assist for a skill aimed by hand: a foe close to where the thumb points takes it. A
+/// missile turns onto a foe within about 15 degrees of the drag (in its range); a ground skill
+/// lands on a foe within 2.5 m of where it would have. Otherwise the aim is the thumb's.
+pub fn assist_aim(feet: Vec3, dir: Vec3, aim: Vec3, foes: &[Foe], ground: bool, range: f32) -> Vec3 {
+    foes.iter()
+        .filter_map(|f| {
+            let to = flat(f.pos - feet);
+            let dist = to.length();
+            if dist < 0.1 {
+                return None;
+            }
+            if ground {
+                let off = flat_dist(f.pos, aim) - f.radius;
+                (off < 2.5).then_some((f, off))
+            } else {
+                let angle = to.normalize().dot(flat(dir).normalize_or_zero()).clamp(-1.0, 1.0).acos();
+                (angle < 0.26 && dist - f.radius <= range.max(10.0)).then_some((f, angle))
+            }
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(f, _)| if ground { Vec3::new(f.pos.x, aim.y, f.pos.z) } else { f.pos + Vec3::Y * 0.6 })
+        .unwrap_or(aim)
+}
+
 /// Temporary things on screen that a finger can swipe away. Each one asks [`Swipes::place`]
 /// where to draw itself every frame; once swiped it stays away until its content changes.
 #[derive(Default)]
@@ -860,6 +930,27 @@ pub fn key(x: impl std::hash::Hash) -> u64 {
 }
 
 #[cfg(test)]
+mod assist_tests {
+    use super::*;
+
+    #[test]
+    fn a_thumb_close_to_a_foe_aims_at_it_and_a_wide_one_does_not() {
+        let foe = |x: f32, z: f32| Foe { pos: Vec3::new(x, 0.0, z), radius: 0.5, aggro: false };
+        let foes = [foe(8.0, 1.0), foe(0.0, -6.0)];
+        let east = Vec3::X;
+        // A missile dragged east: the foe 7 degrees off takes it.
+        let a = assist_aim(Vec3::ZERO, east, east * 10.0, &foes, false, 12.0);
+        assert!((a.x - 8.0).abs() < 0.01 && (a.z - 1.0).abs() < 0.01, "{a:?}");
+        // Dragged north-east, 45 degrees from both: the thumb's own aim.
+        let ne = Vec3::new(1.0, 0.0, 1.0).normalize();
+        assert_eq!(assist_aim(Vec3::ZERO, ne, ne * 10.0, &foes, false, 12.0), ne * 10.0);
+        // A ground skill landing 2 m from a foe lands on it.
+        let g = assist_aim(Vec3::ZERO, east, Vec3::new(7.0, 0.0, 2.5), &foes, true, 12.0);
+        assert!((g.x - 8.0).abs() < 0.01 && (g.z - 1.0).abs() < 0.01, "{g:?}");
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -911,7 +1002,7 @@ mod tests {
         let it = t.intent(None, |v| v, true);
         assert!(it.pressed & buttons::DODGE != 0);
         // A window under a finger: egui gets it.
-        assert!(t.down(3, Pos2::new(400.0, 200.0), Some(egui::Order::Middle)));
+        assert!(t.down(3, Pos2::new(400.0, 200.0), Some(egui::LayerId::new(egui::Order::Middle, egui::Id::new("w")))));
         assert!(t.is_egui_pointer(3));
         assert!(t.up(3, Pos2::new(400.0, 200.0), false));
         // A quick tap on the open game (the stick lifted at once) closes windows.
@@ -919,6 +1010,42 @@ mod tests {
         assert!(!t.down(4, Pos2::new(300.0, 100.0), None));
         t.up(4, Pos2::new(301.0, 100.0), false);
         assert!(t.intent(None, |v| v, true).world_tap);
+    }
+
+    #[test]
+    fn three_fingers_at_once_and_a_flick_sends_a_window_away() {
+        let button = |c, x: f32| Placed {
+            control: c,
+            rect: Rect::from_center_size(Pos2::new(x, 340.0), EVec2::splat(50.0)),
+            round: true,
+            top: false,
+        };
+        let mut t = Touch { placed: vec![button(Control::Potion, 600.0), button(Control::Dodge, 700.0)], ..Default::default() };
+        // The stick, the potion and the dodge, three fingers in the same frame.
+        assert!(!t.down(1, Pos2::new(100.0, 300.0), None));
+        t.moved(1, Pos2::new(100.0, 300.0 - STICK_R));
+        assert!(!t.down(2, Pos2::new(600.0, 340.0), None));
+        assert!(!t.down(3, Pos2::new(700.0, 340.0), None));
+        let it = t.intent(None, |v| v, true);
+        assert!(it.move_axis.y > 0.9, "the stick pushes up: {}", it.move_axis);
+        assert!(it.pressed & buttons::DODGE != 0 && it.pressed & buttons::POTION != 0, "both buttons");
+        for id in 1..=3 {
+            t.up(id, Pos2::new(0.0, 0.0), true);
+        }
+        // A quick sideways flick across a window sends it away...
+        let w = egui::LayerId::new(egui::Order::Middle, egui::Id::new("inventory"));
+        assert!(t.down(4, Pos2::new(400.0, 200.0), Some(w)));
+        t.moved(4, Pos2::new(560.0, 210.0));
+        t.up(4, Pos2::new(560.0, 210.0), false);
+        assert_eq!(t.intent(None, |v| v, true).flicked, Some(w));
+        // ...a drag down it (scrolling the bag) does not, nor does a slide along a slider.
+        assert!(t.down(5, Pos2::new(400.0, 200.0), Some(w)));
+        t.up(5, Pos2::new(410.0, 360.0), false);
+        assert_eq!(t.intent(None, |v| v, true).flicked, None);
+        assert!(t.down(6, Pos2::new(400.0, 200.0), Some(w)));
+        t.on_slider(6);
+        t.up(6, Pos2::new(560.0, 200.0), false);
+        assert_eq!(t.intent(None, |v| v, true).flicked, None);
     }
 
     #[test]
