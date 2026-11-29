@@ -6,6 +6,70 @@ compactions: after any restart read §14, then the top of this file, then `git l
 
 ---
 
+## 2026-11-29 — Stage 3: AI Hub Catalogue v1 and Languages v1
+
+**Built** (`docs/UPDATE_PLAN.md` §6, Stage 3)
+- **The 52in1 package.**
+  - `scripts/hub-package.sh --game blacktap --model "Claude Opus 5.5" --effort xhigh` writes
+    `target/hub/package/games/assassins-keg-black-tap.html` and
+    `covers/assassins-keg-black-tap/0–2.jpg`, plus `target/hub/HANDOFF.txt` beside it.
+  - The head comes from `games/blacktap/web/hub.json`: Action; third-person, stealth, vehicles,
+    comedy, gamepad; source and series; `webgpu required`; `hub:session 0` (Stage 4).
+  - The strip comes from native captures (`scripts/hub_covers_native.sh`): the title, a Second
+    Round broadside, ashore in the Fifth.
+  - `pack_single_html.py` learnt catalogue-only pages, `hub:source`/`hub:series` and 3–60 s
+    moments.
+- **Languages.**
+  - Black Tap has a line book of 663 lines: its own, lines made from its data, and the UI kit's
+    `front.*` lines.
+  - Every word players read goes through it: `t!`, `data_line`, and `Said` for text kept in game
+    state.
+  - The kit draws any of the hub's scripts (`set_script_fonts`) and mirrors right to left.
+  - `dist/` now packs the book and the fonts (19.1 MB).
+  - How it works: `docs/LANGUAGES.md`, "Games on the hook".
+- **The hub's rules.**
+  - Every storage key is `blacktap_*` or `blacktap.*`.
+  - A lost GPU device stops drawing and says so (`AIHub.fail()` in a hub page) instead of
+    panicking.
+  - The PS button and Create+Options mean nothing to the game. Black Tap had the touchpad on
+    gilrs's Mode, which is the PS button.
+  - 52in1's music and effects volumes multiply the game's.
+
+**Verified**
+- `scripts/check.sh`: all green (762 tests).
+- New tests:
+  - `crates/pav_front/tests/lines.rs`: every `t!` id is in the book and every line is used; in
+    ar-XB the pointer hovers the menu on the right;
+  - `crates/blacktap/tests/lines.rs`: the same for the game's lines, data-line families,
+    blanks, and Round 2 played in `en` and `en-XA` to the same state hash;
+  - `crates/blacktap/tests/translations.rs`: a missing, empty or broken translation shows the
+    English;
+  - the hub's buttons and volumes (`pav_app`);
+  - the ignored long runs (`cargo test -p blacktap -- --ignored`), 10 of 10.
+- English output is pixel-identical: all 43 of the kit's test screenshots and the Round 2 HUD.
+- `pav front screen=title lang=en-XA` / `ar-XB` (mirrored, Arabic letters joined) / `zh-XC`,
+  and the HUD the same, read through.
+- **The hub's checker on the package: 0 failures, 0 warnings, 83 checks** (strip included,
+  compared with the 3,235 games on the wall). The page is 19.1 MB, 72% of the 25 MiB limit, and
+  its head is in the spec's order with the `game-lines` block after the tags.
+- `node scripts/browser_check.mjs`: 6 of 10, as before (Chrome 158). The device loss is now a
+  message, with no CRASH.
+
+**Decisions**
+- Battery markers now say "West Battery", "Mortar Tower" (whole lines), not "west battery", so
+  translators don't see an internal key.
+- In right-to-left languages the D-pad follows the arrows as drawn.
+- Lost-device handling stops the app with a message. It doesn't try to rebuild the device.
+
+**Open**
+- The kit picks HUD tool icons and ship weapon arcs by matching the game's English names, so in
+  a translated language they fall back to a star or the default arcs. Fixing it needs a key in
+  `pav_core`'s UI model.
+- 3D sign text in the Drydock stays English: the renderer's own font, as `docs/LANGUAGES.md`
+  says.
+
+---
+
 ## 2026-11-28 — Stage 2: the engine synced with shardfall `d199a74`
 
 **Built** (`docs/UPDATE_PLAN.md` §6, Stage 2)

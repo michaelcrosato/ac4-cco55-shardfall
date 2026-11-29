@@ -62,3 +62,34 @@ a wrap that waits for spaces) and `?lang=ar-XB` (Arabic letters, right to left) 
 the English lines. Headless: `pav lines lang=zh-XC`, then `ui open=title image=true` (or any
 window) draws the UI in it. `cargo test -p pav_core lines` checks plural rules, number formats,
 language matching, the test languages and the book's validity.
+
+## Games on the hook (Assassin's Keg: Black Tap)
+- **The book.**
+  - A game registers its own with `Entry.with_lines(book)` (`pav_core::games`). The app makes it
+    the book in use when the game is the start scene (`pav_app::lang::init`), and so does building
+    the game's scene in the tools (`lines::use_scene_book`).
+  - Black Tap's book has three parts: `games/blacktap/lines.toml`, the hand-written lines with
+    their notes and widths; lines made from its data (`crates/blacktap/src/lines.rs`: dialog,
+    missions, the title screen, credits, places, bindings, the Drydock...), under the data's own
+    keys so the data stays the only copy; and the UI kit's own lines.
+  - The kit's lines are `crates/pav_front/lines.toml`, `front.*` ids, added with
+    `lines::add_kit_lines`.
+- **In code.**
+  - Hand-written lines are read with `t!`.
+  - Data text is read with `blacktap::lines::data_line(id, original)`.
+  - Text kept in game state (banners, toasts) is a `Said` (an id and its blanks), so the
+    language never reaches `SimState`. A test plays Round 2 in `en` and `en-XA` to the same hash.
+  - `crates/blacktap/tests/lines.rs` and `crates/pav_front/tests/lines.rs` check that every id in
+    the code is in a book, and every line is used.
+- **Drawing.**
+  - The kit draws with its theme's faces. For the hub's other scripts, the host gives it the Noto
+    fonts its language needs (`pav_front::theme::set_script_fonts`, through
+    `pav_app::lang::give_kit_fonts`), the language's own first.
+  - Right to left (ar, ur, ar-XB), the kit's screens mirror (`pav_front::rtl`): columns, panels,
+    sliders and the HUD's corners swap sides, and the D-pad follows the arrows as drawn.
+- **Tools.**
+  - `pav lines game=blacktap` shows or writes the book.
+  - `pav front screen=title lang=ar-XB` and `pav capture scene=blacktap/round/2 ui=true lang=en-XA`
+    draw any language.
+  - `scripts/build-game.sh` and `scripts/hub-package.sh --game blacktap` pack the book and the
+    fonts into the page.

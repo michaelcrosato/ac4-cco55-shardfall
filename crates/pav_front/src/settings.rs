@@ -58,6 +58,17 @@ pub enum Quality {
     High,
 }
 
+impl Quality {
+    /// The name shown in the menus, in the language in use.
+    pub fn label(self) -> String {
+        match self {
+            Quality::Low => t!("front.settings.quality.low"),
+            Quality::Medium => t!("front.settings.quality.medium"),
+            Quality::High => t!("front.settings.quality.high"),
+        }
+    }
+}
+
 /// The picture's look (PLAN §9.17): the game's own, or one of the selectable looks
 /// (`pav_view`'s looks.toml by [`VisualStyle::look_name`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,13 +84,13 @@ impl VisualStyle {
     pub const ALL: [VisualStyle; 4] =
         [VisualStyle::Classic, VisualStyle::PaintedSeas, VisualStyle::MemoryMist, VisualStyle::Storm];
 
-    /// The name shown in the menu.
-    pub fn label(self) -> &'static str {
+    /// The name shown in the menu, in the language in use.
+    pub fn label(self) -> String {
         match self {
-            VisualStyle::Classic => "Classic",
-            VisualStyle::PaintedSeas => "Painted Seas",
-            VisualStyle::MemoryMist => "Memory Mist",
-            VisualStyle::Storm => "Storm",
+            VisualStyle::Classic => t!("front.settings.style.classic"),
+            VisualStyle::PaintedSeas => t!("front.settings.style.painted_seas"),
+            VisualStyle::MemoryMist => t!("front.settings.style.memory_mist"),
+            VisualStyle::Storm => t!("front.settings.style.storm"),
         }
     }
 
@@ -87,7 +98,9 @@ impl VisualStyle {
     pub fn look_name(self) -> Option<&'static str> {
         match self {
             VisualStyle::Classic => None,
-            s => Some(s.label()),
+            VisualStyle::PaintedSeas => Some("Painted Seas"),
+            VisualStyle::MemoryMist => Some("Memory Mist"),
+            VisualStyle::Storm => Some("Storm"),
         }
     }
 }
@@ -355,7 +368,8 @@ pub enum Row {
     Defaults,
 }
 
-/// The tabs and their rows (≤ 7 each, "Defaults" last).
+/// The tabs (by name: ids, see [`tab_label`] for what shows) and their rows (≤ 7 each,
+/// "Defaults" last).
 pub const TABS: &[(&str, &[Row])] = &[
     (
         "Controls",
@@ -379,6 +393,25 @@ pub const TABS: &[(&str, &[Row])] = &[
     ("Gameplay", &[Row::Difficulty, Row::AimAssist, Row::ShowCompass, Row::ShowObjective, Row::ShowPrompts, Row::Defaults]),
 ];
 
+/// A tab's name as it shows, in the language in use.
+pub fn tab_label(tab: usize) -> String {
+    match TABS.get(tab).map(|t| t.0) {
+        Some("Controls") => t!("front.settings.tab.controls"),
+        Some("Camera") => t!("front.settings.tab.camera"),
+        Some("Audio") => t!("front.settings.tab.audio"),
+        Some("Display") => t!("front.settings.tab.display"),
+        Some("Accessibility") => t!("front.settings.tab.accessibility"),
+        Some("Gameplay") => t!("front.settings.tab.gameplay"),
+        Some(other) => other.to_string(),
+        None => String::new(),
+    }
+}
+
+/// The text of a percentage ("80%"), for the language in use.
+fn percent(v: f32) -> String {
+    t!("front.unit.percent", value = (v * 100.0).round() as i32)
+}
+
 /// How a row shows its value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RowValue {
@@ -401,95 +434,95 @@ pub enum Changed {
 }
 
 impl Row {
-    pub fn label(self) -> &'static str {
+    /// The row's name, in the language in use.
+    pub fn label(self) -> String {
         match self {
-            Row::Prompts => "Button Prompts",
-            Row::Vibration => "Vibration",
-            Row::CrouchToggle => "Crouch",
-            Row::AimToggle => "Aim",
-            Row::GullToggle => "Gull Sight",
-            Row::ButtonLayout => "Button Layout",
-            Row::Sensitivity => "Look Sensitivity",
-            Row::InvertX => "Invert Horizontal",
-            Row::InvertY => "Invert Vertical",
-            Row::Shake => "Camera Shake",
-            Row::Motion => "Camera Motion",
-            Row::Master => "Master Volume",
-            Row::Music => "Music",
-            Row::Sfx => "Effects",
-            Row::Ambience => "Ambience",
-            Row::Voice => "Voices",
-            Row::UiVolume => "Menu Sounds",
-            Row::Quality => "Graphics Quality",
-            Row::Style => "Visual Style",
-            Row::Brightness => "Brightness",
-            Row::Subtitles => "Subtitles",
-            Row::SubtitleSize => "Subtitle Size",
-            Row::SpeakerNames => "Speaker Names",
-            Row::Colorblind => "Colour-blind Mode",
-            Row::HighContrast => "High-contrast HUD",
-            Row::VisionCones => "Show Vision Cones",
-            Row::AimAssist => "Aim Assist",
-            Row::Difficulty => "Difficulty",
-            Row::ShowCompass => "Compass",
-            Row::ShowObjective => "Objective",
-            Row::ShowPrompts => "Button Prompts on HUD",
-            Row::Defaults => "Restore Defaults",
+            Row::Prompts => t!("front.settings.prompts"),
+            Row::Vibration => t!("front.settings.vibration"),
+            Row::CrouchToggle => t!("front.settings.crouch"),
+            Row::AimToggle => t!("front.settings.aim"),
+            Row::GullToggle => t!("front.settings.gull_sight"),
+            Row::ButtonLayout => t!("front.settings.button_layout"),
+            Row::Sensitivity => t!("front.settings.sensitivity"),
+            Row::InvertX => t!("front.settings.invert_x"),
+            Row::InvertY => t!("front.settings.invert_y"),
+            Row::Shake => t!("front.settings.shake"),
+            Row::Motion => t!("front.settings.motion"),
+            Row::Master => t!("front.settings.master"),
+            Row::Music => t!("front.settings.music"),
+            Row::Sfx => t!("front.settings.effects"),
+            Row::Ambience => t!("front.settings.ambience"),
+            Row::Voice => t!("front.settings.voices"),
+            Row::UiVolume => t!("front.settings.menu_sounds"),
+            Row::Quality => t!("front.settings.quality"),
+            Row::Style => t!("front.settings.style"),
+            Row::Brightness => t!("front.settings.brightness"),
+            Row::Subtitles => t!("front.settings.subtitles"),
+            Row::SubtitleSize => t!("front.settings.subtitle_size"),
+            Row::SpeakerNames => t!("front.settings.speaker_names"),
+            Row::Colorblind => t!("front.settings.colorblind"),
+            Row::HighContrast => t!("front.settings.high_contrast"),
+            Row::VisionCones => t!("front.settings.vision_cones"),
+            Row::AimAssist => t!("front.settings.aim_assist"),
+            Row::Difficulty => t!("front.settings.difficulty"),
+            Row::ShowCompass => t!("front.settings.compass"),
+            Row::ShowObjective => t!("front.settings.objective"),
+            Row::ShowPrompts => t!("front.settings.hud_prompts"),
+            Row::Defaults => t!("front.settings.defaults"),
         }
     }
 
     /// The one-line description shown at the bottom of the screen.
-    pub fn description(self) -> &'static str {
+    pub fn description(self) -> String {
         match self {
-            Row::Prompts => "Which button symbols to show. Auto follows the last device you touched.",
-            Row::Vibration => "Controller rumble for cannon fire, hits and storms.",
-            Row::CrouchToggle => "Press once to sneak, or hold the button to stay low.",
-            Row::AimToggle => "Press once to aim, or hold the button while aiming.",
-            Row::GullToggle => "Press once for Gull Sight, or hold the button to keep it on.",
-            Row::ButtonLayout => "See what every button does, on foot and at the helm.",
-            Row::Sensitivity => "How fast the camera turns with the right stick or mouse.",
-            Row::InvertX => "Reverse left and right camera turning.",
-            Row::InvertY => "Reverse up and down camera turning.",
-            Row::Shake => "How much the camera shakes from cannons and blows.",
-            Row::Motion => "Camera sway at sea and motion effects. Lower it if you feel queasy.",
-            Row::Master => "The volume of everything.",
-            Row::Music => "Shanties and the score.",
-            Row::Sfx => "Cannons, steel, waves and footsteps.",
-            Row::Ambience => "Wind, gulls, crowds and rain.",
-            Row::Voice => "The crew, Old Bung and every scoundrel ashore.",
-            Row::UiVolume => "The clicks and chimes of these menus.",
-            Row::Quality => "Lower it for a smoother frame rate; raise it for longer views.",
-            Row::Style => "Classic, Painted Seas (a painted world, crisp heroes), Memory Mist or Storm.",
-            Row::Brightness => "Raise it until the left lantern is just visible in the dark.",
-            Row::Subtitles => "Show spoken lines as text at the bottom of the screen.",
-            Row::SubtitleSize => "How big subtitle text is.",
-            Row::SpeakerNames => "Show who is speaking, in their colour.",
-            Row::Colorblind => "Change marker and Gull Sight colours to stay distinct.",
-            Row::HighContrast => "Brighter HUD colours with solid backgrounds.",
-            Row::VisionCones => "Draw guards' sight on the ground while sneaking.",
-            Row::AimAssist => "Pistol and cannon aim drift toward nearby targets.",
-            Row::Difficulty => "Landlubber: forgiving guards. Captain: tight windows, no regen ashore.",
-            Row::ShowCompass => "The compass bar at the top of the screen.",
-            Row::ShowObjective => "The current objective at the top right.",
-            Row::ShowPrompts => "Contextual button prompts at the bottom right.",
-            Row::Defaults => "Put every setting on this tab back the way it shipped.",
+            Row::Prompts => t!("front.settings.prompts.help"),
+            Row::Vibration => t!("front.settings.vibration.help"),
+            Row::CrouchToggle => t!("front.settings.crouch.help"),
+            Row::AimToggle => t!("front.settings.aim.help"),
+            Row::GullToggle => t!("front.settings.gull_sight.help"),
+            Row::ButtonLayout => t!("front.settings.button_layout.help"),
+            Row::Sensitivity => t!("front.settings.sensitivity.help"),
+            Row::InvertX => t!("front.settings.invert_x.help"),
+            Row::InvertY => t!("front.settings.invert_y.help"),
+            Row::Shake => t!("front.settings.shake.help"),
+            Row::Motion => t!("front.settings.motion.help"),
+            Row::Master => t!("front.settings.master.help"),
+            Row::Music => t!("front.settings.music.help"),
+            Row::Sfx => t!("front.settings.effects.help"),
+            Row::Ambience => t!("front.settings.ambience.help"),
+            Row::Voice => t!("front.settings.voices.help"),
+            Row::UiVolume => t!("front.settings.menu_sounds.help"),
+            Row::Quality => t!("front.settings.quality.help"),
+            Row::Style => t!("front.settings.style.help"),
+            Row::Brightness => t!("front.settings.brightness.help"),
+            Row::Subtitles => t!("front.settings.subtitles.help"),
+            Row::SubtitleSize => t!("front.settings.subtitle_size.help"),
+            Row::SpeakerNames => t!("front.settings.speaker_names.help"),
+            Row::Colorblind => t!("front.settings.colorblind.help"),
+            Row::HighContrast => t!("front.settings.high_contrast.help"),
+            Row::VisionCones => t!("front.settings.vision_cones.help"),
+            Row::AimAssist => t!("front.settings.aim_assist.help"),
+            Row::Difficulty => t!("front.settings.difficulty.help"),
+            Row::ShowCompass => t!("front.settings.compass.help"),
+            Row::ShowObjective => t!("front.settings.objective.help"),
+            Row::ShowPrompts => t!("front.settings.hud_prompts.help"),
+            Row::Defaults => t!("front.settings.defaults.help"),
         }
     }
 
-    /// The row's current value for display.
+    /// The row's current value for display, in the language in use.
     pub fn value(self, s: &Settings) -> RowValue {
-        let pct = |v: f32| RowValue::Slider(v, format!("{}%", (v * 100.0).round() as i32));
-        let ht = |toggle: bool| RowValue::Choice(if toggle { "Toggle" } else { "Hold" }.into());
+        let pct = |v: f32| RowValue::Slider(v, percent(v));
+        let ht = |toggle: bool| {
+            RowValue::Choice(if toggle { t!("front.settings.mode.toggle") } else { t!("front.settings.mode.hold") })
+        };
         match self {
-            Row::Prompts => RowValue::Choice(
-                match s.controls.prompts {
-                    Prompts::Auto => "Auto",
-                    Prompts::PlayStation => "PlayStation",
-                    Prompts::Xbox => "Xbox",
-                    Prompts::Keyboard => "Keyboard",
-                }
-                .into(),
-            ),
+            Row::Prompts => RowValue::Choice(match s.controls.prompts {
+                Prompts::Auto => t!("front.settings.prompts.auto"),
+                Prompts::PlayStation => t!("front.settings.prompts.playstation"),
+                Prompts::Xbox => t!("front.settings.prompts.xbox"),
+                Prompts::Keyboard => t!("front.settings.prompts.keyboard"),
+            }),
             Row::Vibration => RowValue::Toggle(s.controls.vibration),
             Row::CrouchToggle => ht(s.controls.crouch_toggle),
             Row::AimToggle => ht(s.controls.aim_toggle),
@@ -497,7 +530,7 @@ impl Row {
             Row::ButtonLayout | Row::Defaults => RowValue::Action,
             Row::Sensitivity => {
                 let v = s.controls.sensitivity;
-                RowValue::Slider((v - 0.2) / 1.8, format!("{v:.1}×"))
+                RowValue::Slider((v - 0.2) / 1.8, t!("front.settings.sensitivity.value", value = crate::lines::one_decimal(v)))
             }
             Row::InvertX => RowValue::Toggle(s.controls.invert_x),
             Row::InvertY => RowValue::Toggle(s.controls.invert_y),
@@ -509,27 +542,33 @@ impl Row {
             Row::Ambience => pct(s.audio.ambience),
             Row::Voice => pct(s.audio.voice),
             Row::UiVolume => pct(s.audio.ui),
-            Row::Quality => RowValue::Choice(format!("{:?}", s.display.quality)),
-            Row::Style => RowValue::Choice(s.display.style.label().into()),
+            Row::Quality => RowValue::Choice(s.display.quality.label()),
+            Row::Style => RowValue::Choice(s.display.style.label()),
             Row::Brightness => {
                 let v = s.display.brightness;
-                RowValue::Slider(v - 0.5, format!("{}%", (v * 100.0).round() as i32))
+                RowValue::Slider(v - 0.5, percent(v))
             }
             Row::Subtitles => RowValue::Toggle(s.accessibility.subtitles),
-            Row::SubtitleSize => RowValue::Choice(
-                match s.accessibility.subtitle_size {
-                    SubtitleSize::S => "Small",
-                    SubtitleSize::M => "Medium",
-                    SubtitleSize::L => "Large",
-                }
-                .into(),
-            ),
+            Row::SubtitleSize => RowValue::Choice(match s.accessibility.subtitle_size {
+                SubtitleSize::S => t!("front.settings.subtitle_size.small"),
+                SubtitleSize::M => t!("front.settings.subtitle_size.medium"),
+                SubtitleSize::L => t!("front.settings.subtitle_size.large"),
+            }),
             Row::SpeakerNames => RowValue::Toggle(s.accessibility.speaker_names),
-            Row::Colorblind => RowValue::Choice(format!("{:?}", s.accessibility.colorblind).replace("Off", "Off")),
+            Row::Colorblind => RowValue::Choice(match s.accessibility.colorblind {
+                Colorblind::Off => t!("front.settings.colorblind.off"),
+                Colorblind::Protanopia => t!("front.settings.colorblind.protanopia"),
+                Colorblind::Deuteranopia => t!("front.settings.colorblind.deuteranopia"),
+                Colorblind::Tritanopia => t!("front.settings.colorblind.tritanopia"),
+            }),
             Row::HighContrast => RowValue::Toggle(s.accessibility.high_contrast),
             Row::VisionCones => RowValue::Toggle(s.accessibility.vision_cones),
             Row::AimAssist => RowValue::Toggle(s.accessibility.aim_assist),
-            Row::Difficulty => RowValue::Choice(format!("{:?}", s.gameplay.difficulty)),
+            Row::Difficulty => RowValue::Choice(match s.gameplay.difficulty {
+                Difficulty::Landlubber => t!("front.settings.difficulty.landlubber"),
+                Difficulty::Sailor => t!("front.settings.difficulty.sailor"),
+                Difficulty::Captain => t!("front.settings.difficulty.captain"),
+            }),
             Row::ShowCompass => RowValue::Toggle(s.gameplay.show_compass),
             Row::ShowObjective => RowValue::Toggle(s.gameplay.show_objective),
             Row::ShowPrompts => RowValue::Toggle(s.gameplay.show_prompts),

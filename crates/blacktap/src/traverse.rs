@@ -76,7 +76,7 @@ pub fn pre(
             g.mission.set_flag(&format!("surveyed_{name}"));
             g.stealth.revealed.insert(name.clone());
             let n = g.world().collectibles.iter().filter(|c| near_perch(g, &name, Vec3::from(c.at))).count();
-            g.toast(&format!("Survey complete: {n} places revealed"));
+            g.toast(crate::said!("toast.survey", count = n));
             events.push(SimEvent::cue("objective_new", BlackTap::player_feet(sim).unwrap_or_default()));
             g.show("survey");
             g.learned("survey");
@@ -124,10 +124,10 @@ pub fn ui(g: &BlackTap, sim: &Sim, ui: &mut UiModel) {
     }
     let Some(perch) = perch_here(g, sim) else { return };
     if !g.mission.flag(&format!("surveyed_{}", perch.name)) {
-        ui.prompts.push(Prompt { action: "interact".into(), label: "Survey".into(), hold: false });
+        ui.prompts.push(Prompt { action: "interact".into(), label: pav_core::t!("prompt.survey"), hold: false });
     }
     if !perch.leap_to.is_empty() {
-        ui.prompts.push(Prompt { action: "jump".into(), label: "Leap of Spirits".into(), hold: false });
+        ui.prompts.push(Prompt { action: "jump".into(), label: pav_core::t!("prompt.leap"), hold: false });
     }
 }
 

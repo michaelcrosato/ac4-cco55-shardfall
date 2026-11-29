@@ -2,9 +2,9 @@
 
 The current state of this repository, kept to one page because every session reads it (Claude
 Code loads it through `CLAUDE.md`). This repository is the game **Assassin's Keg: Black Tap**
-(`README.md`) on the Pavilion engine, vendored from shardfall @ `0098196`, synced to `d199a74`, and extended.
-The game's journal is `docs/BUILD_LOG.md`, newest first; `docs/HISTORY.md` is shardfall's journal
-up to the sync (search it for engine background; don't add to it).
+(`README.md`) on the Pavilion engine, from shardfall @ `0098196`, synced to `d199a74`, extended.
+Its journal is `docs/BUILD_LOG.md`, newest first; `docs/HISTORY.md` is shardfall's journal up to
+the sync (search it for engine background; don't add to it).
 
 ## Where things stand (2026-11-28)
 - **Shipped** (PR #1, merged 2026-10-17): one polished level, Tab I (a 1.2 km sea, three islands,
@@ -26,8 +26,8 @@ up to the sync (search it for engine background; don't add to it).
   Adding content: `docs/CONTENT_GUIDE.md`. Engine evaluation: `docs/ENGINE_ANALYSIS.md`.
 
 ## Next
-- **Planned 2026-11-28, `docs/UPDATE_PLAN.md`:** the engine to shardfall `d199a74` and 52in1's game
-  standards: Stages 1-4 by its §9 `/goal` (effort xhigh); Stage 5, onto 52in1.com, is the user's.
+- **`docs/UPDATE_PLAN.md`:** Stage 1 merged; Stage 2 (engine at `d199a74`, #8) waits on the user (a
+  merge commit); Stage 3 (Catalogue + Languages) done, Stage 4 (sessions) next; Stage 5 the user's.
 - **The plan is done**, Phase 10's optional Windows `.exe` included. Next for it: the user plays
   it on real Windows (frame rate, DX12, gamepads, audio) and reports what they see.
 - **The user's call:** sending the engine changes upstream to shardfall (`ENGINE_UPSTREAM.md`,
@@ -45,13 +45,13 @@ up to the sync (search it for engine background; don't add to it).
   under 0.1 fps. Browser audio starts after the first input (the title says so).
 - The container's browser is now Chrome 158 (Playwright 1.63): it destroys a WebGPU device that
   draws to a canvas under SwiftShader, so `browser_check.mjs` fails 4 of 10 for any build, the
-  committed one included (BUILD_LOG 2026-11-28). The game then panics instead of reporting it.
+  committed one included (BUILD_LOG 2026-11-28). The game now says the device was lost.
 - Some data files ignore unknown fields and some references aren't checked: CONTENT_GUIDE,
   "What no check catches". The art checklist's one note: the barracks' back wall is plain.
 - PR #1 had no code review (Codex hit its usage limit).
 - Engine (shardfall at `d199a74`): its pause menu is invisible to the tools (Shardfall's windows
   aren't: `pav ui`; ours aren't: `pav front`); two UI crates, rumble paths and settings stores
-  side by side (`ENGINE_UPSTREAM.md`, "The sync").
+  side by side; translated, the HUD's tool icons fall back to a star (BUILD_LOG 2026-11-29).
 
 ## Keeping this page current
 When you finish something, add a dated entry at the top of `docs/BUILD_LOG.md` (what changed,

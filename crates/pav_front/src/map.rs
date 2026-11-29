@@ -1,6 +1,8 @@
 //! The full-screen parchment map (PLAN §9.15): coastlines and contours from
 //! [`MapData`] (closed lines also get a land tint, so stacked contours shade the relief),
 //! fills, labels, live icons, a compass rose, a scale bar and a legend.
+//!
+//! A chart is never mirrored: in a right-to-left language only its legend moves (to the left).
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -105,24 +107,24 @@ fn cache_for(ctx: &egui::Context, map: &Arc<MapData>) -> Arc<Cache> {
     c
 }
 
-/// A display name for a map icon kind (the legend).
-pub fn icon_name(icon: &str) -> &str {
+/// A display name for a map icon kind (the legend), in the language in use.
+pub fn icon_name(icon: &str) -> String {
     match icon {
-        "player" => "You",
-        "objective" => "Objective",
-        "perch" => "Lookout (unsurveyed)",
-        "perch_done" => "Lookout (surveyed)",
-        "chest" => "Chest",
-        "sheet" => "Shanty sheet",
-        "bottle" => "Message in a bottle",
-        "tap" => "Keg Tap",
-        "flotsam" => "Flotsam",
-        "ship" => "Ship",
-        "enemy_ship" => "Enemy ship",
-        "waypoint" => "Waypoint",
-        "fort" => "Fort",
-        "tavern" => "Tavern",
-        other => other,
+        "player" => t!("front.map.icon.player"),
+        "objective" => t!("front.map.icon.objective"),
+        "perch" => t!("front.map.icon.perch"),
+        "perch_done" => t!("front.map.icon.perch_done"),
+        "chest" => t!("front.map.icon.chest"),
+        "sheet" => t!("front.map.icon.sheet"),
+        "bottle" => t!("front.map.icon.bottle"),
+        "tap" => t!("front.map.icon.tap"),
+        "flotsam" => t!("front.map.icon.flotsam"),
+        "ship" => t!("front.map.icon.ship"),
+        "enemy_ship" => t!("front.map.icon.enemy_ship"),
+        "waypoint" => t!("front.map.icon.waypoint"),
+        "fort" => t!("front.map.icon.fort"),
+        "tavern" => t!("front.map.icon.tavern"),
+        other => other.to_string(),
     }
 }
 
@@ -137,12 +139,29 @@ pub fn draw(
     theme: &Theme,
     cursor: Option<glam::Vec2>,
 ) {
+    let area = rect.shrink(46.0);
+    let drawn = crate::rtl::unmirrored(p, rect.center().x, || chart(p, rect, map, icons, view, theme, cursor));
+    if drawn && view.legend {
+        crate::rtl::mirrored(p, rect, || legend(p, area, icons, theme));
+    }
+}
+
+/// The chart itself; false when there is no map.
+fn chart(
+    p: &Painter,
+    rect: Rect,
+    map: Option<&Arc<MapData>>,
+    icons: &[MapIcon],
+    view: &MapView,
+    theme: &Theme,
+    cursor: Option<glam::Vec2>,
+) -> bool {
     paint::parchment(p, rect, theme, 0x3a9);
     paint::rope_frame(p, rect, 18.0, 8.0, theme);
     let area = rect.shrink(46.0);
     let Some(map) = map else {
-        p.text(area.center(), Align2::CENTER_CENTER, "No chart of these waters yet", theme.display(56.0), theme.ink_soft);
-        return;
+        p.text(area.center(), Align2::CENTER_CENTER, t!("front.map.none"), theme.display(56.0), theme.ink_soft);
+        return false;
     };
     let span = (map.max - map.min).max(glam::Vec2::splat(1.0));
     let fit = (area.width() / span.x).min(area.height() / span.y);
@@ -260,13 +279,11 @@ pub fn draw(
     p.text(
         b0 + vec2(bar_px + 14.0, 0.0),
         Align2::LEFT_CENTER,
-        format!("{} m", bar_world.round() as i64),
+        t!("front.unit.metres", distance = bar_world.round() as i64),
         theme.bold(26.0),
         theme.ink,
     );
-    if view.legend {
-        legend(p, area, icons, theme);
-    }
+    true
 }
 
 /// The legend panel (toggled with △).
@@ -276,7 +293,7 @@ fn legend(p: &Painter, area: Rect, icons: &[MapIcon], theme: &Theme) {
     let h = 70.0 + rows.len() as f32 * 50.0;
     let r = Rect::from_min_size(pos2(area.right() - 440.0, area.top() + 10.0), vec2(420.0, h));
     paint::ink_panel(p, r, theme, 1.0);
-    p.text(r.left_top() + vec2(24.0, 18.0), Align2::LEFT_TOP, "Legend", theme.display(40.0), theme.gold);
+    p.text(r.left_top() + vec2(24.0, 18.0), Align2::LEFT_TOP, t!("front.map.legend"), theme.display(40.0), theme.gold);
     for (i, k) in rows.iter().enumerate() {
         let y = r.top() + 88.0 + i as f32 * 50.0;
         let c = pos2(r.left() + 46.0, y);
@@ -330,7 +347,7 @@ pub fn compass_rose(p: &Painter, c: Pos2, r: f32, theme: &Theme) {
         p,
         paint::polar(c, r * 1.22, 0.0),
         Align2::CENTER_CENTER,
-        "N",
+        &t!("front.compass.n"),
         theme.bold(38.0),
         theme.ink,
         alpha(theme.parchment_light, 0.9),

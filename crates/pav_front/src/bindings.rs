@@ -139,6 +139,20 @@ pub struct Action {
 }
 
 impl Action {
+    /// The id of the action's label in the game's line book: `binding.<name>` (the label is the
+    /// game's data, so the game's book carries the line).
+    pub fn label_id(&self) -> String {
+        let slug: String =
+            self.name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+        format!("binding.{slug}")
+    }
+
+    /// The label as the button layout page shows it: the line `binding.<name>` in the language
+    /// in use when the game's book has it, else the label as written.
+    pub fn display_label(&self) -> String {
+        pav_core::lines::or_original(&self.label_id(), &self.label)
+    }
+
     /// The mouse button name without its condition ("Left:aim" → "Left").
     pub fn mouse_button(entry: &str) -> &str {
         entry.split(':').next().unwrap_or(entry)

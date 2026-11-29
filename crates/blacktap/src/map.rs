@@ -16,12 +16,18 @@ use crate::world::World;
 /// Contour heights drawn inland (m): each closed ring tints the land a little darker.
 const HILLS: [f32; 2] = [12.0, 26.0];
 
-/// The static layers for the current level (built once per geometry file).
+/// The static layers for the current level (built once per geometry file and language: the
+/// place names are lines).
 pub fn map(g: &BlackTap) -> Arc<MapData> {
-    static CACHE: Mutex<BTreeMap<String, Arc<MapData>>> = Mutex::new(BTreeMap::new());
+    static CACHE: Mutex<BTreeMap<(String, String), Arc<MapData>>> = Mutex::new(BTreeMap::new());
     let w = g.world();
     let mut c = CACHE.lock().unwrap_or_else(|p| p.into_inner());
-    c.entry(w.geometry.clone()).or_insert_with(|| Arc::new(build(&w))).clone()
+    c.entry((w.geometry.clone(), pav_core::lines::language())).or_insert_with(|| Arc::new(build(&w))).clone()
+}
+
+/// A place's name on the map, in the language in use.
+fn place(name: &str) -> String {
+    crate::lines::data_line(&format!("place.{}", crate::lines::slug(name)), name)
 }
 
 fn build(w: &World) -> MapData {
@@ -63,9 +69,9 @@ fn build(w: &World) -> MapData {
         m.fills.push((ring, "#6b4a30".into()));
     }
     if w.map_labels.is_empty() {
-        m.labels.extend(w.shapes.iter().map(|s| (Vec2::from(s.center), s.name.clone())));
+        m.labels.extend(w.shapes.iter().map(|s| (Vec2::from(s.center), place(&s.name))));
     } else {
-        m.labels.extend(w.map_labels.iter().map(|l| (Vec2::from(l.at), l.text.clone())));
+        m.labels.extend(w.map_labels.iter().map(|l| (Vec2::from(l.at), place(&l.text))));
     }
     m
 }

@@ -72,6 +72,19 @@ impl DialogBank {
     }
 }
 
+/// Where a line's words are in the bank: a game that shows its subtitles in the player's
+/// language looks the words up by it (`Dialog::subtitles_with`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum Source {
+    /// A line, by its id.
+    Line(String),
+    /// A bark, by its id, and which of its lines (from 0).
+    Bark(String, usize),
+    /// Free-form text (`say_text`).
+    #[default]
+    Text,
+}
+
 /// A line on screen or waiting.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Playing {
@@ -79,6 +92,8 @@ pub struct Playing {
     pub text: String,
     pub left: f32,
     pub priority: i32,
+    #[serde(default)]
+    pub source: Source,
 }
 
 /// The dialog runner (game state).
@@ -101,7 +116,13 @@ impl Dialog {
             log::warn!("dialog: unknown line '{id}'");
             return;
         };
-        let p = Playing { speaker: l.speaker.clone(), text: l.text.clone(), left: bank.duration(id), priority: l.priority };
+        let p = Playing {
+            speaker: l.speaker.clone(),
+            text: l.text.clone(),
+            left: bank.duration(id),
+            priority: l.priority,
+            source: Source::Line(id.to_string()),
+        };
         if self.current.as_ref().is_some_and(|c| p.priority > c.priority) {
             self.current = None;
         }
@@ -112,8 +133,12 @@ impl Dialog {
 
     /// A free-form line (a bark already chosen, a generated contract).
     pub fn say_text(&mut self, speaker: &str, text: &str, seconds: f32) {
+        self.queue_text(speaker, text, seconds, Source::Text);
+    }
+
+    fn queue_text(&mut self, speaker: &str, text: &str, seconds: f32, source: Source) {
         if self.queue.len() < 8 {
-            self.queue.push_back(Playing { speaker: speaker.into(), text: text.into(), left: seconds, priority: 0 });
+            self.queue.push_back(Playing { speaker: speaker.into(), text: text.into(), left: seconds, priority: 0, source });
         }
     }
 
@@ -135,7 +160,7 @@ impl Dialog {
         self.cooldowns.insert(id.to_string(), b.cooldown.max(1.0));
         let text = b.lines[i].clone();
         let secs = (text.chars().count() as f32 / 14.0).clamp(1.6, 4.0);
-        self.say_text(&b.speaker, &text, secs);
+        self.queue_text(&b.speaker, &text, secs, Source::Bark(id.to_string(), i));
         true
     }
 
@@ -166,14 +191,25 @@ impl Dialog {
     }
 
     pub fn subtitles(&self, bank: &DialogBank) -> Vec<Subtitle> {
+        self.subtitles_with(bank, |_, name| name.to_string(), |_, text| text.to_string())
+    }
+
+    /// The subtitles with their words passed through `name(speaker key, name)` and
+    /// `text(source, text)`: how a game shows them in the player's language.
+    pub fn subtitles_with(
+        &self,
+        bank: &DialogBank,
+        name: impl Fn(&str, &str) -> String,
+        text: impl Fn(&Source, &str) -> String,
+    ) -> Vec<Subtitle> {
         self.current
             .iter()
             .map(|c| {
                 let s = bank.speaker.get(&c.speaker);
                 Subtitle {
-                    speaker: s.map(|s| s.name.clone()).unwrap_or_else(|| c.speaker.clone()),
+                    speaker: s.map(|s| name(&c.speaker, &s.name)).unwrap_or_else(|| c.speaker.clone()),
                     color: s.map(|s| s.color.clone()).unwrap_or_else(|| "#f1e3c6".into()),
-                    text: c.text.clone(),
+                    text: text(&c.source, &c.text),
                 }
             })
             .collect()

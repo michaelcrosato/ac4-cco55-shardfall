@@ -19,12 +19,17 @@ use serde_json::{Value, json};
 use crate::session::Session;
 use crate::tools::{Args, Output, get_bool, get_str, get_u64};
 
-/// The front end of the running game (or of `game=<key>`).
-fn front_end(s: &Session, a: &Args) -> Result<FrontEndInfo> {
-    let key = match get_str(a, "game") {
+/// The game the kit tools are about: `game=<key>`, else the running game's, else blacktap.
+fn game_key(s: &Session, a: &Args) -> String {
+    match get_str(a, "game") {
         Some(k) => k.to_string(),
         None => s.sim.play().map(|g| g.key().to_string()).unwrap_or_else(|| "blacktap".into()),
-    };
+    }
+}
+
+/// The front end of the running game (or of `game=<key>`).
+fn front_end(s: &Session, a: &Args) -> Result<FrontEndInfo> {
+    let key = game_key(s, a);
     let entry = pav_core::games::find(&key).ok_or_else(|| anyhow!("no game '{key}'"))?;
     let make = entry.front_end.ok_or_else(|| anyhow!("game '{key}' has no front end"))?;
     Ok(make())
@@ -85,6 +90,7 @@ impl UiKit {
             None => pav_front::sample_projector(pts),
         };
         let theme = &self.theme;
+        kit_fonts();
         raster::render(
             size,
             ppp,
@@ -137,8 +143,38 @@ pub fn composite_hud(s: &mut Session, a: &Args, w: u32, h: u32) -> Result<(Vec<u
     Ok((rgba, json!({ "ui_coverage": (coverage * 1000.0).round() / 1000.0 })))
 }
 
+/// The UI kit's fonts for the language in use (as the app's `lang::give_kit_fonts`): the
+/// language's own script first, the others behind; none for English. Native only (the fonts
+/// it reads are the ones native builds carry).
+#[cfg(target_arch = "wasm32")]
+fn kit_fonts() {}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn kit_fonts() {
+    let lang = pav_core::lines::language();
+    let Some(primary) = pav_ui::fonts::primary(&lang) else {
+        pav_front::theme::set_script_fonts(Vec::new());
+        return;
+    };
+    // Latin languages keep the theme's faces first.
+    let first = (primary != "NotoSans").then_some(primary);
+    let fonts = pav_ui::fonts::needed(&lang, &[])
+        .into_iter()
+        .filter_map(|name| {
+            let data = std::borrow::Cow::Borrowed(pav_ui::fonts::embedded(name)?);
+            Some(pav_front::theme::ScriptFont { name: name.to_string(), data, first: Some(name) == first })
+        })
+        .collect();
+    pav_front::theme::set_script_fonts(fonts);
+}
+
 /// `front`: renders a front-end screen or the HUD to PNG (over the live frame when a game runs).
 pub fn t_ui(s: &mut Session, a: &Args) -> Result<Output> {
+    if let Some(code) = get_str(a, "lang") {
+        // The game's book with the kit's lines, in that language (it stays for later calls).
+        use_game_lines(&game_key(s, a))?;
+        pav_core::lines::set_language(code);
+    }
     let screen = get_str(a, "screen").unwrap_or("hud").to_string();
     let [w, h] = size(a, 1920, 1080)?;
     let fam = family(a)?;
@@ -159,7 +195,7 @@ pub fn t_ui(s: &mut Session, a: &Args) -> Result<Output> {
         _ => PlayFrame { ui: pav_front::sample_ui_model(), ..Default::default() },
     };
     let settings = Settings::default();
-    let mut reply = json!({ "screen": screen });
+    let mut reply = json!({ "screen": screen, "lang": pav_core::lines::language() });
     let layer = if screen == "hud" {
         kit.render([w, h], vp, fam, &settings, |ctx, env| pav_front::hud::draw(ctx, &frame.ui, env))
     } else {

@@ -80,6 +80,22 @@
 //! [`raster::render`] runs an egui frame and rasterises it on the CPU (RGBA8);
 //! [`raster::encode_png`] writes it. `FrontEnd::show(mode)` jumps to any screen for captures.
 //! [`sample_ui_model`] and friends give rich sample data for galleries.
+//!
+//! ## Languages (AI Hub Languages v1, docs/LANGUAGES.md)
+//! Every word the kit draws is a line of its book (`lines.toml`, `front.` ids), in the language
+//! `pav_core::lines` has in use; text from the game's data and `UiModel` is the game's to
+//! translate. Fonts for other scripts come from the host ([`theme::set_script_fonts`], before
+//! [`theme::install`]). In a right-to-left language the screens and the HUD's corners mirror
+//! ([`rtl`]).
+
+/// A kit line (`pav_core::t!`), once the kit's lines are in the book in use: a host that never
+/// added them (`pav_core::lines::add_kit_lines`) still gets words, not ids.
+macro_rules! t {
+    ($($arg:tt)*) => {{
+        $crate::lines::ensure();
+        pav_core::t!($($arg)*)
+    }};
+}
 
 pub mod bindings;
 pub mod frontend;
@@ -90,6 +106,7 @@ pub mod lines;
 pub mod map;
 pub mod paint;
 pub mod raster;
+pub mod rtl;
 pub mod settings;
 pub mod theme;
 

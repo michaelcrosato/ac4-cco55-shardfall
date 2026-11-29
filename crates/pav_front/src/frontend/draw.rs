@@ -15,7 +15,7 @@ use crate::hud::{self, HudEnv, nav_hints};
 use crate::input::Nav;
 use crate::map;
 use crate::paint::{self, LogoStyle, quantize};
-use crate::settings::{Row, RowValue, TABS};
+use crate::settings::{self, Row, RowValue, TABS};
 use crate::theme::{Theme, alpha, mix};
 
 /// Where the mobile ☰ button sits on a screen.
@@ -55,50 +55,21 @@ impl FrontEnd {
         let settings = self.settings.clone();
         let henv = HudEnv { family: d.family, settings: &settings, ..*env };
         match self.mode {
-            Mode::Boot => self.draw_boot(&d),
-            Mode::Title => self.draw_title(&d),
-            Mode::Menu => self.draw_menu(&d),
-            Mode::Chapters => self.draw_chapters(&d),
-            Mode::Settings | Mode::PauseSettings => {
-                if self.mode == Mode::PauseSettings {
-                    self.draw_paused_backdrop(&d, frame, &henv);
-                }
-                self.draw_settings(&d)
-            }
-            Mode::Credits => self.draw_credits(&d),
-            Mode::Confirm => {
-                // The screen underneath, without its hit boxes.
-                let back = self.confirm.map(|c| c.back).unwrap_or(Mode::Menu);
-                self.suppress_hints = true;
-                match back {
-                    Mode::Paused => {
-                        self.draw_paused_backdrop(&d, frame, &henv);
-                        self.draw_pause(&d, frame);
-                    }
-                    _ => self.draw_menu(&d),
-                }
-                self.suppress_hints = false;
-                self.hits.clear();
-                self.draw_confirm(&d);
-            }
-            Mode::Attract | Mode::AttractCard | Mode::MobileMenu | Mode::MobileAbout => self.draw_attract(&d, frame, &henv),
+            // The HUD mirrors its own corners (the world it marks never mirrors).
             Mode::Play => {
                 if let Some(f) = frame {
                     hud::draw_on(&d.p, d.scr, &f.ui, &henv);
                 }
             }
-            Mode::Paused => {
-                self.draw_paused_backdrop(&d, frame, &henv);
-                self.draw_pause(&d, frame);
+            Mode::Attract | Mode::AttractCard | Mode::MobileMenu | Mode::MobileAbout => self.draw_attract(&d, frame, &henv),
+            _ => crate::rtl::mirrored(&d.p, d.scr, || self.draw_screen(&d, frame, &henv)),
+        }
+        // On a mirrored screen the hit boxes go where what they cover went.
+        if crate::rtl::on() {
+            for h in &mut self.hits {
+                h.rect = crate::rtl::rect(d.scr, h.rect);
             }
-            Mode::PauseMap => {
-                self.draw_paused_backdrop(&d, frame, &henv);
-                self.draw_pause_map(&d, frame);
-            }
-            Mode::PauseObjectives => {
-                self.draw_paused_backdrop(&d, frame, &henv);
-                self.draw_objectives(&d, frame);
-            }
+            self.hamburger = self.hamburger.map(|c| crate::rtl::pos(d.scr, c));
         }
         // Transitions.
         if let Some(t) = self.fade_out {
@@ -106,6 +77,51 @@ impl FrontEnd {
         }
         if self.title_fade > 0.0 {
             d.p.rect_filled(d.scr, 0.0, alpha(Color32::BLACK, (self.title_fade / TITLE_FADE).clamp(0.0, 1.0)));
+        }
+    }
+
+    /// A front-end screen (mirrored as a whole in a right-to-left language).
+    fn draw_screen(&mut self, d: &D, frame: Option<&PlayFrame>, henv: &HudEnv) {
+        match self.mode {
+            Mode::Boot => self.draw_boot(d),
+            Mode::Title => self.draw_title(d),
+            Mode::Menu => self.draw_menu(d),
+            Mode::Chapters => self.draw_chapters(d),
+            Mode::Settings | Mode::PauseSettings => {
+                if self.mode == Mode::PauseSettings {
+                    self.draw_paused_backdrop(d, frame, henv);
+                }
+                self.draw_settings(d)
+            }
+            Mode::Credits => self.draw_credits(d),
+            Mode::Confirm => {
+                // The screen underneath, without its hit boxes.
+                let back = self.confirm.map(|c| c.back).unwrap_or(Mode::Menu);
+                self.suppress_hints = true;
+                match back {
+                    Mode::Paused => {
+                        self.draw_paused_backdrop(d, frame, henv);
+                        self.draw_pause(d, frame);
+                    }
+                    _ => self.draw_menu(d),
+                }
+                self.suppress_hints = false;
+                self.hits.clear();
+                self.draw_confirm(d);
+            }
+            Mode::Paused => {
+                self.draw_paused_backdrop(d, frame, henv);
+                self.draw_pause(d, frame);
+            }
+            Mode::PauseMap => {
+                self.draw_paused_backdrop(d, frame, henv);
+                self.draw_pause_map(d, frame);
+            }
+            Mode::PauseObjectives => {
+                self.draw_paused_backdrop(d, frame, henv);
+                self.draw_objectives(d, frame);
+            }
+            Mode::Play | Mode::Attract | Mode::AttractCard | Mode::MobileMenu | Mode::MobileAbout => {}
         }
     }
 
@@ -117,11 +133,12 @@ impl FrontEnd {
         0.5 + 0.5 * (self.clock / period.max(0.1) * TAU).sin()
     }
 
-    fn hints(&self, d: &D, list: &[(Nav, &str)]) {
+    fn hints(&self, d: &D, list: &[(Nav, String)]) {
         if self.suppress_hints {
             return;
         }
-        hud::hint_bar(&d.p, d.scr, d.safe, &nav_hints(list, d.family), d.family, d.theme);
+        let list: Vec<(Nav, &str)> = list.iter().map(|(n, l)| (*n, l.as_str())).collect();
+        hud::hint_bar(&d.p, d.scr, d.safe, &nav_hints(&list, d.family), d.family, d.theme);
     }
 
     // ---------------------------------------------------------------- boot and title
@@ -133,7 +150,7 @@ impl FrontEnd {
         d.p.text(
             d.scr.center() + vec2(0.0, 110.0),
             Align2::CENTER_CENTER,
-            format!("Loading{}", ".".repeat(dots)),
+            t!("front.boot.loading", dots = ".".repeat(dots)),
             d.theme.body(32.0),
             d.theme.parchment,
         );
@@ -195,9 +212,9 @@ impl FrontEnd {
             Color32::TRANSPARENT,
         );
         let pieces = if d.family == GlyphFamily::Keyboard {
-            vec![Piece::Text("Press any key to start".into())]
+            vec![Piece::Text(t!("front.title.press_key"))]
         } else {
-            vec![Piece::Text("Press".into()), Piece::Glyph(Glyph::Pad(PadButton::South)), Piece::Text("to start".into())]
+            glyph::pieces(&t!("front.title.press_button", button = glyph::SLOT), &[Glyph::Pad(PadButton::South)])
         };
         glyph::paint_row(
             &d.p,
@@ -215,7 +232,7 @@ impl FrontEnd {
             let r = d.p.text(
                 pos2(d.scr.center().x + 24.0, y2),
                 Align2::CENTER_CENTER,
-                "Press any key or click to enable sound",
+                t!("front.title.enable_sound"),
                 t.body(28.0),
                 alpha(t.parchment, 0.9),
             );
@@ -230,7 +247,7 @@ impl FrontEnd {
                 alpha(t.parchment, 0.6),
             );
         }
-        self.hints(d, &[(Nav::Confirm, "Start")]);
+        self.hints(d, &[(Nav::Confirm, t!("front.hint.start"))]);
     }
 
     // ---------------------------------------------------------------- menus
@@ -266,17 +283,15 @@ impl FrontEnd {
         self.scene_shade(d, true);
         paint::logo(&d.p, d.safe.min + vec2(10.0, 0.0), 1.2, t, &self.info.title, "", LogoStyle::Corner, 1.0);
         let items = self.menu_items();
-        let labels: Vec<&str> = items.iter().map(|m| m.label()).collect();
+        let owned: Vec<String> = items.iter().map(|m| m.label()).collect();
+        let labels: Vec<&str> = owned.iter().map(String::as_str).collect();
         let focus = self.menu_focus.min(items.len() - 1);
         let top = d.safe.top() + 250.0 + (7 - items.len().min(7)) as f32 * 20.0;
         let bottom = self.list(d, top, &labels, focus, t.sizes.item);
-        let desc = items.get(focus).map(|m| m.description()).unwrap_or("");
-        description(d, pos2(d.safe.left() + 36.0, bottom + 34.0), (d.scr.width() * 0.36).max(640.0) - 30.0, desc);
-        let mut hints = vec![(Nav::Confirm, "Select"), (Nav::Back, "Title")];
-        if items[focus] == MenuItem::Quit {
-            hints[0].1 = "Quit";
-        }
-        self.hints(d, &hints);
+        let desc = items.get(focus).map(|m| m.description()).unwrap_or_default();
+        description(d, pos2(d.safe.left() + 36.0, bottom + 34.0), (d.scr.width() * 0.36).max(640.0) - 30.0, &desc);
+        let select = if items[focus] == MenuItem::Quit { t!("front.hint.quit") } else { t!("front.hint.select") };
+        self.hints(d, &[(Nav::Confirm, select), (Nav::Back, t!("front.hint.title"))]);
     }
 
     fn draw_chapters(&mut self, d: &D) {
@@ -286,14 +301,15 @@ impl FrontEnd {
             &d.p,
             d.safe.min + vec2(36.0, 0.0),
             Align2::LEFT_TOP,
-            "Replay a Round",
+            &t!("front.chapters.title"),
             t.display(t.sizes.title),
             t.parchment_light,
             alpha(t.ink, 0.9),
             4.0,
         );
         let owned: Vec<String> = self.info.chapters.iter().map(|(l, _)| l.clone()).collect();
-        let labels: Vec<&str> = if owned.is_empty() { vec!["No Rounds yet"] } else { owned.iter().map(|s| s.as_str()).collect() };
+        let none = t!("front.chapters.none");
+        let labels: Vec<&str> = if owned.is_empty() { vec![none.as_str()] } else { owned.iter().map(|s| s.as_str()).collect() };
         let n = labels.len();
         // At most 7 rows on screen: a window that keeps the focus visible.
         let start = self.chapter_focus.saturating_sub(6).min(n.saturating_sub(7));
@@ -309,9 +325,9 @@ impl FrontEnd {
             d,
             pos2(d.safe.left() + 36.0, bottom + 34.0),
             (d.scr.width() * 0.36).max(640.0) - 30.0,
-            "Sail this Round again with your upgrades. Tides and patrols change each time.",
+            &t!("front.chapters.help"),
         );
-        self.hints(d, &[(Nav::Confirm, "Set Sail"), (Nav::Back, "Back")]);
+        self.hints(d, &[(Nav::Confirm, t!("front.hint.set_sail")), (Nav::Back, t!("front.hint.back"))]);
     }
 
     // ---------------------------------------------------------------- settings
@@ -330,7 +346,7 @@ impl FrontEnd {
             &d.p,
             d.safe.min,
             Align2::LEFT_TOP,
-            "Settings",
+            &t!("front.settings.title"),
             t.display(t.sizes.title),
             t.parchment_light,
             alpha(t.ink, 0.9),
@@ -345,7 +361,8 @@ impl FrontEnd {
         glyph::paint(&d.p, pos2(panel.right() - 40.0, ty), 44.0, &gr, d.family, t);
         let tabs_l = panel.left() + 100.0;
         let tw = (panel.width() - 200.0) / TABS.len() as f32;
-        for (i, (name, _)) in TABS.iter().enumerate() {
+        for i in 0..TABS.len() {
+            let name = settings::tab_label(i);
             let r = Rect::from_center_size(pos2(tabs_l + tw * (i as f32 + 0.5), ty), vec2(tw - 12.0, 62.0));
             self.hit(r, Target::Tab(i));
             if i == self.tab {
@@ -356,9 +373,9 @@ impl FrontEnd {
                     2.0,
                     t.amber,
                 );
-                d.p.text(r.center() - vec2(0.0, 2.0), Align2::CENTER_CENTER, *name, t.bold(30.0), t.ink);
+                d.p.text(r.center() - vec2(0.0, 2.0), Align2::CENTER_CENTER, name, t.bold(30.0), t.ink);
             } else {
-                d.p.text(r.center(), Align2::CENTER_CENTER, *name, t.bold(28.0), alpha(t.parchment, 0.75));
+                d.p.text(r.center(), Align2::CENTER_CENTER, name, t.bold(28.0), alpha(t.parchment, 0.75));
             }
         }
         paint::panel(&d.p, panel, t, 0x5e7 + self.tab as u32);
@@ -410,7 +427,7 @@ impl FrontEnd {
                     d.p.text(
                         pos2(mid.x - 30.0, mid.y),
                         Align2::LEFT_CENTER,
-                        if on { "On" } else { "Off" },
+                        if on { t!("front.value.on") } else { t!("front.value.off") },
                         t.bold(32.0),
                         if on { t.ink } else { t.ink_soft },
                     );
@@ -441,19 +458,19 @@ impl FrontEnd {
                 d.p.hline((r.left() + 20.0)..=(r.right() - 20.0), r.bottom() + 3.0, Stroke::new(1.0, alpha(t.rope_dark, 0.25)));
             }
         }
-        let desc = rows.get(self.row).map(|r| r.description()).unwrap_or("");
-        description(d, pos2(panel.left() + 10.0, panel.bottom() + 40.0), panel.width() - 20.0, desc);
+        let desc = rows.get(self.row).map(|r| r.description()).unwrap_or_default();
+        description(d, pos2(panel.left() + 10.0, panel.bottom() + 40.0), panel.width() - 20.0, &desc);
         let row = rows.get(self.row).copied().unwrap_or(Row::Defaults);
         let mut hints = Vec::new();
         match row.value(&self.settings) {
-            RowValue::Action => hints.push((Nav::Confirm, "Select")),
-            _ => hints.push((Nav::Left, "Change")),
+            RowValue::Action => hints.push((Nav::Confirm, t!("front.hint.select"))),
+            _ => hints.push((Nav::Left, t!("front.hint.change"))),
         }
-        hints.push((Nav::TabNext, "Tabs"));
+        hints.push((Nav::TabNext, t!("front.hint.tabs")));
         if row != Row::Defaults && row != Row::ButtonLayout {
-            hints.push((Nav::Context, "Reset"));
+            hints.push((Nav::Context, t!("front.hint.reset")));
         }
-        hints.push((Nav::Back, "Back"));
+        hints.push((Nav::Back, t!("front.hint.back")));
         self.hints(d, &hints);
     }
 
@@ -468,12 +485,12 @@ impl FrontEnd {
     fn layout_entries(&self, d: &D) -> Vec<(Vec<Glyph>, String)> {
         let kb = d.family == GlyphFamily::Keyboard;
         let mut v: Vec<(Vec<Glyph>, String)> = vec![
-            (if kb { vec![Glyph::key("WASD")] } else { vec![Glyph::LeftStick] }, "Move · Steer · Sails".into()),
-            (if kb { vec![Glyph::MouseMove] } else { vec![Glyph::RightStick] }, "Camera · Choose a broadside".into()),
-            (vec![glyph::nav_glyph(Nav::Start, d.family)], "Pause".into()),
+            (if kb { vec![Glyph::key("WASD")] } else { vec![Glyph::LeftStick] }, t!("front.layout.move")),
+            (if kb { vec![Glyph::MouseMove] } else { vec![Glyph::RightStick] }, t!("front.layout.camera")),
+            (vec![glyph::nav_glyph(Nav::Start, d.family)], t!("front.layout.pause")),
         ];
         for a in &d.bindings.actions {
-            v.push((vec![glyph::glyph_for_action(d.bindings, &a.name, d.family)], a.label.clone()));
+            v.push((vec![glyph::glyph_for_action(d.bindings, &a.name, d.family)], a.display_label()));
         }
         v
     }
@@ -484,7 +501,7 @@ impl FrontEnd {
         let pages = entries.len().div_ceil(6).max(1);
         let page = page.min(pages - 1);
         let inner = panel.shrink2(vec2(70.0, 50.0));
-        d.p.text(inner.left_top(), Align2::LEFT_TOP, "Button Layout", t.display(52.0), t.ink);
+        d.p.text(inner.left_top(), Align2::LEFT_TOP, t!("front.layout.title"), t.display(52.0), t.ink);
         let col_w = inner.width() * 0.5;
         for (k, (glyphs, label)) in entries.iter().skip(page * 6).take(6).enumerate() {
             let (cx, cy) = (inner.left() + (k % 2) as f32 * col_w, inner.top() + 110.0 + (k / 2) as f32 * 120.0);
@@ -497,13 +514,8 @@ impl FrontEnd {
             paint::text_wrapped(&d.p, pos2(cx + 150.0, cy + 10.0), col_w - 180.0, label, t.bold(32.0), t.ink);
         }
         self.pager(d, pos2(panel.center().x, panel.bottom() - 54.0), page, pages);
-        description(
-            d,
-            pos2(panel.left() + 10.0, panel.bottom() + 40.0),
-            panel.width() - 20.0,
-            "Menus: D-pad or stick moves, ✕ selects, ◯ goes back. Bindings live in bindings.toml.",
-        );
-        self.hints(d, &[(Nav::Left, "Page"), (Nav::Back, "Back")]);
+        description(d, pos2(panel.left() + 10.0, panel.bottom() + 40.0), panel.width() - 20.0, &t!("front.layout.help"));
+        self.hints(d, &[(Nav::Left, t!("front.hint.page")), (Nav::Back, t!("front.hint.back"))]);
     }
 
     /// ◀ Page n / m ▶ (the focused element of paged screens).
@@ -513,7 +525,7 @@ impl FrontEnd {
         paint::glow(&d.p, r, 30.0, 22.0, alpha(t.amber_bright, 0.45 + 0.15 * self.pulse(1.8)));
         d.p.rect_filled(r, 35.0, alpha(t.amber, 0.35));
         d.p.rect_stroke(r, 35.0, Stroke::new(3.0, t.amber), egui::StrokeKind::Inside);
-        d.p.text(c, Align2::CENTER_CENTER, format!("Page {} / {}", page + 1, pages), t.bold(32.0), t.ink);
+        d.p.text(c, Align2::CENTER_CENTER, t!("front.pager.page", page = page + 1, pages = pages), t.bold(32.0), t.ink);
         let l = pos2(r.left() + 36.0, c.y);
         let rr = pos2(r.right() - 36.0, c.y);
         paint::arrow_head(&d.p, l, 30.0, -std::f32::consts::FRAC_PI_2, if pages > 1 { t.ink } else { alpha(t.ink, 0.3) });
@@ -532,7 +544,7 @@ impl FrontEnd {
             &d.p,
             d.safe.min,
             Align2::LEFT_TOP,
-            "Credits & About",
+            &t!("front.credits.title"),
             t.display(t.sizes.title),
             t.parchment_light,
             alpha(t.ink, 0.9),
@@ -558,7 +570,7 @@ impl FrontEnd {
             y = br.bottom() + 30.0;
         }
         self.pager(d, pos2(panel.center().x, panel.bottom() - 60.0), page, pages.len().max(1));
-        self.hints(d, &[(Nav::Left, "Pages"), (Nav::Back, "Back")]);
+        self.hints(d, &[(Nav::Left, t!("front.hint.pages")), (Nav::Back, t!("front.hint.back"))]);
     }
 
     // ---------------------------------------------------------------- confirm
@@ -574,6 +586,7 @@ impl FrontEnd {
         d.p.text(pos2(panel.center().x, panel.top() + 170.0), Align2::CENTER_TOP, detail, t.body(32.0), t.ink_soft);
         let by = panel.bottom() - 120.0;
         for (i, label) in [safe, risky].iter().enumerate() {
+            let label = label.as_str();
             let focused = c.focus == i;
             let x = panel.center().x + if i == 0 { -230.0 } else { 230.0 };
             let r = Rect::from_center_size(pos2(x, by), vec2(400.0, 104.0) * if focused { d.theme.focus_scale } else { 1.0 });
@@ -586,7 +599,7 @@ impl FrontEnd {
                 }
             }
         }
-        self.hints(d, &[(Nav::Confirm, "Select"), (Nav::Back, "Cancel")]);
+        self.hints(d, &[(Nav::Confirm, t!("front.hint.select")), (Nav::Back, t!("front.hint.cancel"))]);
     }
 
     // ---------------------------------------------------------------- pause
@@ -601,7 +614,13 @@ impl FrontEnd {
         let t = d.theme;
         let panel = Rect::from_min_size(d.safe.min, vec2(720.0, 230.0 + PAUSE_ITEMS.len() as f32 * 82.0 + 40.0));
         paint::panel(&d.p, panel, t, 0x9a5);
-        d.p.text(pos2(panel.left() + 70.0, panel.top() + 52.0), Align2::LEFT_TOP, "Paused", t.display(t.sizes.title), t.ink);
+        d.p.text(
+            pos2(panel.left() + 70.0, panel.top() + 52.0),
+            Align2::LEFT_TOP,
+            t!("front.pause.title"),
+            t.display(t.sizes.title),
+            t.ink,
+        );
         let obj = frame.and_then(|f| f.ui.objective.as_ref());
         if let Some(o) = obj {
             paint::text_spaced(
@@ -637,7 +656,10 @@ impl FrontEnd {
             );
             objective_card(d, card, o);
         }
-        self.hints(d, &[(Nav::Confirm, "Select"), (Nav::Map, "Map"), (Nav::Back, "Resume")]);
+        self.hints(
+            d,
+            &[(Nav::Confirm, t!("front.hint.select")), (Nav::Map, t!("front.hint.map")), (Nav::Back, t!("front.hint.resume"))],
+        );
     }
 
     fn draw_pause_map(&mut self, d: &D, frame: Option<&PlayFrame>) {
@@ -652,7 +674,7 @@ impl FrontEnd {
             d.theme,
             None,
         );
-        let hints = hud::map_hints(d.family, self.map_view.legend, "Back");
+        let hints = hud::map_hints(d.family, self.map_view.legend, &t!("front.hint.back"));
         hud::hint_bar(&d.p, d.scr, d.safe, &hints, d.family, d.theme);
     }
 
@@ -666,24 +688,33 @@ impl FrontEnd {
         let inner = panel.shrink2(vec2(90.0, 70.0));
         let obj = frame.and_then(|f| f.ui.objective.as_ref());
         let Some(o) = obj else {
-            d.p.text(panel.center(), Align2::CENTER_CENTER, "No orders yet. Enjoy the sea air.", t.display(52.0), t.ink_soft);
-            self.hints(d, &[(Nav::Back, "Back")]);
+            d.p.text(panel.center(), Align2::CENTER_CENTER, t!("front.objectives.none"), t.display(52.0), t.ink_soft);
+            self.hints(d, &[(Nav::Back, t!("front.hint.back"))]);
             return;
         };
         let tr = d.p.text(inner.left_top(), Align2::LEFT_TOP, &o.title, t.display(60.0), t.ink);
         d.p.hline(inner.left()..=inner.right(), tr.bottom() + 8.0, Stroke::new(2.0, alpha(t.rope_dark, 0.5)));
         let y = tr.bottom() + 40.0;
-        paint::text_spaced(&d.p, pos2(inner.left(), y), Align2::LEFT_TOP, "NOW", t.bold(26.0), t.amber, 2.0, None);
+        paint::text_spaced(
+            &d.p,
+            pos2(inner.left(), y),
+            Align2::LEFT_TOP,
+            &t!("front.objectives.now"),
+            t.bold(26.0),
+            t.amber,
+            2.0,
+            None,
+        );
         paint::diamond(&d.p, pos2(inner.left() + 16.0, y + 66.0), 26.0, t.gold, Stroke::new(2.0, t.ink));
         let sr =
             paint::text_wrapped(&d.p, pos2(inner.left() + 48.0, y + 44.0), inner.width() - 48.0, &o.text, t.bold(40.0), t.ink);
         let mut y = sr.bottom() + 50.0;
-        d.p.text(pos2(inner.left(), y), Align2::LEFT_TOP, "Full Pour", t.display(50.0), t.ink);
+        d.p.text(pos2(inner.left(), y), Align2::LEFT_TOP, t!("front.objectives.full_pour"), t.display(50.0), t.ink);
         let done = o.optional.iter().filter(|(_, d)| *d).count();
         d.p.text(
             pos2(inner.right(), y + 12.0),
             Align2::RIGHT_TOP,
-            format!("{done} / {}", o.optional.len()),
+            t!("front.objectives.done", done = done, total = o.optional.len()),
             t.bold(32.0),
             t.ink_soft,
         );
@@ -703,22 +734,22 @@ impl FrontEnd {
             );
             y += 56.0;
         }
-        self.hints(d, &[(Nav::Back, "Back")]);
+        self.hints(d, &[(Nav::Back, t!("front.hint.back"))]);
     }
 
     // ---------------------------------------------------------------- attract
 
     fn draw_attract(&mut self, d: &D, frame: Option<&PlayFrame>, env: &HudEnv) {
-        let t = d.theme;
         if self.mobile {
-            self.draw_mobile(d);
+            crate::rtl::mirrored(&d.p, d.scr, || self.draw_mobile(d));
             return;
         }
         if let Some(ct) = self.attract.card {
-            self.draw_card(d, ct);
+            crate::rtl::mirrored(&d.p, d.scr, || self.draw_card(d, ct));
             return;
         }
-        // Letterbox and framing; the game's HUD fits between the bars.
+        // Letterbox and framing; the game's HUD fits between the bars (it mirrors its own
+        // corners).
         let bar = 132.0;
         if let Some(f) = frame {
             if self.attract.loaded {
@@ -726,6 +757,12 @@ impl FrontEnd {
                 hud::draw_on(&d.p, inner, &f.ui, env);
             }
         }
+        crate::rtl::mirrored(&d.p, d.scr, || self.draw_attract_frame(d, frame, bar));
+    }
+
+    /// Attract mode's frame over the game: the bars, the badge, the logo and the caption.
+    fn draw_attract_frame(&mut self, d: &D, frame: Option<&PlayFrame>, bar: f32) {
+        let t = d.theme;
         let top = Rect::from_min_size(d.scr.min, vec2(d.scr.width(), bar));
         let bottom = Rect::from_min_max(pos2(d.scr.left(), d.scr.bottom() - bar), d.scr.max);
         d.p.rect_filled(top, 0.0, Color32::BLACK);
@@ -740,7 +777,7 @@ impl FrontEnd {
             &d.p,
             pos2(badge.left() + 52.0, badge.center().y),
             Align2::LEFT_CENTER,
-            "DEMO PLAY",
+            &t!("front.attract.demo"),
             t.bold(32.0),
             t.parchment_light,
             2.0,
@@ -782,7 +819,7 @@ impl FrontEnd {
             &d.p,
             pos2(d.safe.right(), cy),
             Align2::RIGHT_CENTER,
-            "PRESS ANY BUTTON",
+            &t!("front.attract.press"),
             t.bold(40.0),
             alpha(t.gold, a),
             3.0,
@@ -819,7 +856,7 @@ impl FrontEnd {
             &d.p,
             pos2(d.scr.center().x, d.scr.top() + d.scr.height() * 0.8),
             Align2::CENTER_CENTER,
-            "PRESS ANY BUTTON",
+            &t!("front.attract.press"),
             t.bold(44.0),
             alpha(t.gold, a),
             4.0,
@@ -849,7 +886,9 @@ impl FrontEnd {
             let panel = Rect::from_center_size(d.scr.center(), vec2(980.0, 860.0));
             self.hit(panel, Target::Panel);
             paint::panel(&d.p, panel, t, 0x30b);
-            d.p.text(pos2(panel.center().x, panel.top() + 50.0), Align2::CENTER_TOP, "Assassin's Keg", t.display(64.0), t.ink);
+            // The game's name (its title's first line).
+            let name = paint::split_title(&self.info.title).0;
+            d.p.text(pos2(panel.center().x, panel.top() + 50.0), Align2::CENTER_TOP, name, t.display(64.0), t.ink);
             let rows = MOBILE_ITEMS;
             let rh = 150.0;
             let top = panel.top() + 170.0;
@@ -861,10 +900,12 @@ impl FrontEnd {
                 d.p.rect_filled(rr, 18.0, if focused { alpha(t.amber, 0.35) } else { alpha(t.parchment_dark, 0.55) });
                 d.p.rect_stroke(rr, 18.0, Stroke::new(3.0, alpha(t.rope_dark, 0.7)), egui::StrokeKind::Inside);
                 let (label, value) = match item {
-                    MobileItem::Sound => ("Sound", Some(if self.sound_on { "On" } else { "Off" }.to_string())),
-                    MobileItem::Quality => ("Quality", Some(format!("{:?}", self.settings.display.quality))),
-                    MobileItem::About => ("About", None),
-                    MobileItem::Close => ("Close", None),
+                    MobileItem::Sound => {
+                        (t!("front.mobile.sound"), Some(if self.sound_on { t!("front.value.on") } else { t!("front.value.off") }))
+                    }
+                    MobileItem::Quality => (t!("front.mobile.quality"), Some(self.settings.display.quality.label())),
+                    MobileItem::About => (t!("front.mobile.about"), None),
+                    MobileItem::Close => (t!("front.mobile.close"), None),
                 };
                 if *item == MobileItem::Sound {
                     paint::speaker(&d.p, pos2(rr.left() + 60.0, rr.center().y), 54.0, t.ink, self.sound_on);
@@ -893,11 +934,12 @@ impl FrontEnd {
             }
             let by = panel.bottom() - 100.0;
             let close = Rect::from_center_size(pos2(panel.right() - 260.0, by), vec2(380.0, 120.0));
-            hud::button_sized(&d.p, close, "Close", true, t, 52.0);
+            hud::button_sized(&d.p, close, &t!("front.mobile.close"), true, t, 52.0);
             self.hit(close, Target::Item(0));
             if pages.len() > 1 {
                 let next = Rect::from_center_size(pos2(panel.left() + 260.0, by), vec2(380.0, 120.0));
-                hud::button_sized(&d.p, next, &format!("Next {}/{}", page + 1, pages.len()), false, t, 52.0);
+                let label = t!("front.mobile.next", page = page + 1, pages = pages.len());
+                hud::button_sized(&d.p, next, &label, false, t, 52.0);
                 self.hit(next, Target::PageNext);
             }
         }
@@ -930,11 +972,10 @@ fn description(d: &D, pos: Pos2, width: f32, text: &str) {
     }
     paint::diamond(&d.p, pos + vec2(10.0, 19.0), 16.0, t.amber_bright, Stroke::NONE);
     let font = t.body(30.0);
-    let galley = d.p.layout(text.to_string(), font, t.parchment_light, width - 34.0);
-    let gs = galley.size();
-    d.p.galley_with_override_text_color(pos + vec2(36.0 + 2.0, 2.0), galley.clone(), alpha(Color32::BLACK, 0.7));
-    d.p.galley(pos + vec2(36.0, 0.0), galley, t.parchment_light);
-    let _ = gs;
+    let galley = paint::layout_wrapped(&d.p, text, font, t.parchment_light, width - 34.0);
+    let shadow = paint::galley_pos(&galley, pos + vec2(36.0 + 2.0, 2.0));
+    d.p.galley_with_override_text_color(shadow, galley.clone(), alpha(Color32::BLACK, 0.7));
+    d.p.galley(paint::galley_pos(&galley, pos + vec2(36.0, 0.0)), galley, t.parchment_light);
 }
 
 fn reset_icon(p: &Painter, c: Pos2, s: f32, col: Color32) {
@@ -954,7 +995,7 @@ fn objective_card(d: &D, card: Rect, o: &Objective) {
         &d.p,
         card.left_top() + vec2(32.0, 26.0),
         Align2::LEFT_TOP,
-        "CURRENT OBJECTIVE",
+        &t!("front.objectives.current"),
         t.bold(24.0),
         t.gold,
         2.0,

@@ -60,6 +60,31 @@ pub fn install_fonts(ctx: &egui::Context, names: &[String]) {
     log::info!("fonts for {lang}: {}", set.join(", "));
 }
 
+/// Gives the UI kit (`pav_front`: a hook game's front end and HUD, whose theme sets its own
+/// fonts) the fonts for the language in use, before its theme is installed: the language's own
+/// script first, the others behind. English needs none (the theme's faces and egui's).
+pub fn give_kit_fonts() {
+    let lang = lines::language();
+    let Some(primary) = pav_ui::fonts::primary(&lang) else {
+        pav_front::theme::set_script_fonts(Vec::new());
+        return;
+    };
+    // Latin languages keep the theme's faces first.
+    let first = (primary != "NotoSans").then_some(primary);
+    let fonts: Vec<pav_front::theme::ScriptFont> = pav_ui::fonts::needed(&lang, &[])
+        .into_iter()
+        .filter_map(|name| {
+            #[cfg(target_arch = "wasm32")]
+            let data = crate::platform::font(name).map(std::borrow::Cow::Owned);
+            #[cfg(not(target_arch = "wasm32"))]
+            let data = pav_ui::fonts::embedded(name).map(std::borrow::Cow::Borrowed);
+            data.map(|data| pav_front::theme::ScriptFont { name: name.to_string(), data, first: Some(name) == first })
+        })
+        .collect();
+    log::info!("ui kit fonts for {lang}: {}", fonts.iter().map(|f| f.name.as_str()).collect::<Vec<_>>().join(", "));
+    pav_front::theme::set_script_fonts(fonts);
+}
+
 /// The Language menu shows when the address doesn't name the language: with `?lang=` the AI
 /// Hub's own menu is in charge.
 pub fn menu_shown() -> bool {

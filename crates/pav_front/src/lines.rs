@@ -2,6 +2,8 @@
 //! frame and map draw, under `front.` ids, read with `pav_core::t!`. A game using the kit adds
 //! them to its own book with [`add_to`] (`pav_core::lines::add_kit_lines`).
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use pav_core::lines::Book;
 
 const SOURCE: &str = include_str!("../lines.toml");
@@ -31,4 +33,38 @@ pub fn add_to(book: &mut Book) {
             book.names.push(name);
         }
     }
+}
+
+static READY: AtomicBool = AtomicBool::new(false);
+
+/// Makes sure the kit's lines are in the book in use (the kit's `t!` calls it): a host that
+/// never added them, such as the kit's own tests, gets them now, in the language it had.
+pub fn ensure() {
+    if READY.load(Ordering::Acquire) {
+        return;
+    }
+    if !pav_core::lines::book().lines.contains_key("front.menu.settings") {
+        let lang = pav_core::lines::language();
+        pav_core::lines::add_kit_lines(add_to);
+        pav_core::lines::set_language(&lang);
+    }
+    READY.store(true, Ordering::Release);
+}
+
+/// A number with one decimal (`{:.1}`) written for the language in use: its digits, grouping
+/// and decimal mark (`12.5`, `12,5`, `١٢٫٥`). Test languages write it as the book's own.
+pub fn one_decimal(v: f32) -> String {
+    use pav_core::lines::{TEST_LANGUAGES, format_int, format_number, language, own_language};
+    let s = format!("{v:.1}");
+    let lang = language();
+    let lang = if TEST_LANGUAGES.contains(&lang.as_str()) { own_language() } else { lang };
+    let (neg, digits) = match s.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, s.as_str()),
+    };
+    let (whole, frac) = digits.split_once('.').unwrap_or((digits, "0"));
+    let mark = format_number(&lang, 0.5).chars().nth(1).unwrap_or('.');
+    let whole = format_int(&lang, whole.parse().unwrap_or(0));
+    let frac: String = frac.chars().map(|c| format_int(&lang, c.to_digit(10).unwrap_or(0) as i64)).collect();
+    format!("{}{whole}{mark}{frac}", if neg { "-" } else { "" })
 }

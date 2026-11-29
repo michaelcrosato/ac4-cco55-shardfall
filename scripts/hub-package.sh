@@ -11,7 +11,7 @@
 #   covers/<slug>/0..2.jpg   the opening view and two moments of play: Shardfall's from the page in
 #                            a browser (scripts/hub_covers.py), Black Tap's from native captures
 #                            (scripts/hub_covers_native.sh: a browser here can't draw it)
-#   HANDOFF.txt              what the 52in1 side does with it
+# and target/hub/HANDOFF.txt beside it: what the 52in1 side does with the package
 # then checks the size (25 MiB at most) and runs the hub's checker (catalogue-check.mjs, fetched
 # from 52in1.com into .cache) on it. Needs Node 18+.
 set -euo pipefail
@@ -54,7 +54,7 @@ size=$(stat -c %s "$page")
 limit=$((25 * 1024 * 1024))
 echo "page: $page, $size bytes ($((size * 100 / limit))% of the 25 MiB limit)"
 ((size <= limit)) || { echo "hub-package.sh: the page is over 25 MiB" >&2; exit 1; }
-cat >"$pkg/HANDOFF.txt" <<EOF
+cat >target/hub/HANDOFF.txt <<EOF
 52in1 package: $file and covers/$slug/0.jpg, 1.jpg, 2.jpg ($size bytes, built $(date -u +%F) from $(git rev-parse --short HEAD)).
 
 On the owner's word, a 52in1 session (in that repository, by its CLAUDE.md):

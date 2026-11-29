@@ -106,6 +106,7 @@ pub static TOOLS: &[Tool] = &[
             arg("stats", "string", "true adds render cost; only returns it without an image"),
             arg("ui", "boolean", "the game UI over it (default: Shardfall's, in its scenes)"),
             arg("family", "string", "glyphs: playstation, xbox, keyboard"),
+            arg("lang", "string", "language of the UI (as lines lang=)"),
         ],
         run: t_capture,
     },
@@ -121,6 +122,7 @@ pub static TOOLS: &[Tool] = &[
             arg("width", "integer", "default 1920"),
             arg("height", "integer", "default 1080"),
             arg("out", "string", "path"),
+            arg("lang", "string", "language; tests: en-XA zh-XC ar-XB"),
         ],
         run: crate::kit_tools::t_ui,
     },
@@ -1389,6 +1391,9 @@ fn t_capture(s: &mut Session, a: &Args) -> Result<Output> {
         },
     };
     let path = PathBuf::from(get_str(a, "out").map(String::from).unwrap_or(format!("out/capture-{}.png", s.sim.state.tick)));
+    if let Some(code) = get_str(a, "lang") {
+        pav_core::lines::set_language(code);
+    }
     let t = Instant::now();
     // A game on the hook draws its HUD with pav_front, only when asked (`ui=true`); Shardfall's
     // scenes draw their egui UI by default (pav_ui's headless overlay).

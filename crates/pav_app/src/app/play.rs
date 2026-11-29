@@ -859,6 +859,7 @@ impl App {
         let theme = p.theme.clone();
         if !p.theme_installed {
             p.theme_installed = true;
+            crate::lang::give_kit_fonts();
             pav_front::theme::install(&self.egui_ctx, &theme);
         }
         let out = self.egui_ctx.run_ui(raw, |ui| fe.draw(ui.ctx(), play_frame, &env));

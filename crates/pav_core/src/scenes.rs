@@ -113,7 +113,9 @@ pub fn build(sim: &mut Sim, name: &str) -> Result<()> {
         Some((b, r)) => (b, Some(r)),
         None => (name, None),
     };
-    if let Some(game) = crate::games::find(base) {
+    let game = crate::games::find(base);
+    crate::lines::use_scene_book(game.and_then(|g| g.lines));
+    if let Some(game) = game {
         return (game.build)(sim, start_room);
     }
     match base {

@@ -12,10 +12,12 @@ use pav_core::play::{
     MusicCue, Objective, Overlay, Prompt, Results, ScreenFx, Tile, UiModel, WeaponPip, WorldMarker,
 };
 use pav_core::sim::Sim;
-use pav_core::{Color, Look, Shape};
+use pav_core::{Color, Look, Shape, t};
 use pav_kit::naval::{Side, Weapon};
 
 use crate::game::{BlackTap, Body, Mode, b};
+use crate::lines::data_line;
+use crate::rounds::{battery_name, ship_name};
 
 /// The camera context for now, the point it frames and what the spring arm ignores.
 pub fn camera_context(g: &BlackTap, sim: &Sim, input: &InputFrame) -> (&'static str, Vec3, Option<EntityId>) {
@@ -96,9 +98,11 @@ pub fn ui(g: &BlackTap, sim: &Sim) -> UiModel {
     let c = g.content();
     let w = g.world();
     ui.demo = g.showcase.as_ref().map(|s| s.state()).map(|mut d: DemoState| {
-        if d.caption.is_empty() {
-            d.caption = "Assassin's Keg".into();
-        }
+        // The segment's caption from attract's playlist, else the game's name.
+        d.caption = match g.demo.and_then(|n| c.demo.get(n as usize - 1).map(|s| (n, s))) {
+            Some((n, seg)) if !seg.caption.is_empty() => data_line(&format!("demo.{n}.caption"), &seg.caption),
+            _ => data_line("game.title", &c.info.title),
+        };
         d
     });
     if g.mode == Mode::Title {
@@ -109,9 +113,13 @@ pub fn ui(g: &BlackTap, sim: &Sim) -> UiModel {
         if g.mode == Mode::Tab {
             let step = g.mission.current(def);
             ui.objective = Some(Objective {
-                title: def.title.clone(),
-                text: step.map(|s| s.objective.clone()).unwrap_or_else(|| "Round complete".into()),
-                optional: g.mission.checklist(def),
+                title: crate::lines::round_title(def).text(),
+                text: step.map(|s| crate::lines::round_step(def, s)).unwrap_or_else(|| t!("hud.round_complete")),
+                optional: def
+                    .optional
+                    .iter()
+                    .map(|o| (crate::lines::round_optional(def, o).text(), g.mission.optional_done.contains(&o.id)))
+                    .collect(),
                 age: g.mission.step_time,
             });
             // Markers named by the step.
@@ -147,7 +155,7 @@ pub fn ui(g: &BlackTap, sim: &Sim) -> UiModel {
                     pip(Weapon::Swivel),
                 ],
             });
-            ui.hud.push(HudItem::Counter { icon: "timber".into(), label: "Timber".into(), value: g.sea.timber.to_string() });
+            ui.hud.push(HudItem::Counter { icon: "timber".into(), label: t!("hud.timber"), value: g.sea.timber.to_string() });
         }
         // Enemy ships and batteries get bars.
         for s in
@@ -158,7 +166,7 @@ pub fn ui(g: &BlackTap, sim: &Sim) -> UiModel {
                 ui.markers.push(WorldMarker {
                     pos: s.world(Vec3::Y * 22.0),
                     kind: if s.disabled { MarkerKind::Target } else { MarkerKind::Enemy },
-                    label: s.name.clone(),
+                    label: ship_name(s).text(),
                     bar: Some(s.frac()),
                     distance: true,
                 });
@@ -168,7 +176,7 @@ pub fn ui(g: &BlackTap, sim: &Sim) -> UiModel {
             ui.markers.push(WorldMarker {
                 pos: bt.pos + Vec3::Y * 12.0,
                 kind: MarkerKind::Enemy,
-                label: bt.name.clone(),
+                label: battery_name(&bt.name).text(),
                 bar: Some(bt.hp / bt.hp_max),
                 distance: true,
             });
@@ -184,15 +192,15 @@ pub fn ui(g: &BlackTap, sim: &Sim) -> UiModel {
         }
         // Prompts.
         if crate::rounds::boardable(g).is_some() {
-            ui.prompts.push(Prompt::new("jump", "Board"));
+            ui.prompts.push(Prompt::new("jump", t!("prompt.board")));
         }
         if g.sea.my_ship().is_some_and(|s| s.speed.abs() <= 2.5) && g.mode != Mode::Title {
-            ui.prompts.push(Prompt { action: "interact".into(), label: "Leave the helm".into(), hold: true });
+            ui.prompts.push(Prompt { action: "interact".into(), label: t!("prompt.leave_helm"), hold: true });
         } else if g.sea.my_ship().is_some_and(|s| s.brace_cd <= 0.0) && g.sea.ships.iter().any(|s| s.telegraph > 0.0) {
-            ui.prompts.push(Prompt::new("interact", "Brace!"));
+            ui.prompts.push(Prompt::new("interact", t!("prompt.brace")));
         }
         if g.sea.swivel_target.is_some() {
-            ui.prompts.push(Prompt::new("attack", "Swivel gun"));
+            ui.prompts.push(Prompt::new("attack", t!("prompt.swivel")));
         }
     } else {
         crate::traverse::ui(g, sim, &mut ui);
@@ -218,10 +226,11 @@ pub fn ui(g: &BlackTap, sim: &Sim) -> UiModel {
     ui.compass = Some(compass);
     // Subtitles, banner, toasts.
     if g.options.subtitles {
-        ui.subtitles = g.dialog.subtitles(&c.dialog);
+        ui.subtitles =
+            g.dialog.subtitles_with(&c.dialog, |key, _| crate::lines::speaker_name(&c.dialog, key), crate::lines::dialog_text);
     }
-    ui.banner = g.banner.clone();
-    ui.toasts = g.toasts.clone();
+    ui.banner = g.banner.as_ref().map(|b| b.shown());
+    ui.toasts = g.toasts.iter().map(|t| t.shown()).collect();
     // Overlays.
     if let Some(o) = crate::foot::overlay(g) {
         ui.overlay = Some(o);
@@ -282,63 +291,78 @@ fn results(g: &BlackTap, focus: usize) -> Results {
     let mins = (s.time / 60.0) as u32;
     let secs = (s.time % 60.0) as u32;
     let c = g.content();
-    let checklist: Vec<(String, bool)> =
-        c.missions.iter().flat_map(|m| m.optional.iter().map(|o| (o.text.clone(), false))).collect();
+    let checklist: Vec<(String, bool)> = c
+        .missions
+        .iter()
+        .flat_map(|m| m.optional.iter().map(|o| (crate::lines::round_optional(m, o).text(), false)))
+        .take(8)
+        .collect();
     Results {
-        title: "TAB I — THE DRY RUN".into(),
+        title: t!("results.title"),
         pour: crate::rounds::pour(g),
-        checklist: if checklist.len() > 8 { checklist[..8].to_vec() } else { checklist },
-        stats: vec![
-            ("Time".into(), format!("{mins}:{secs:02}")),
-            ("Reales".into(), s.reales.to_string()),
-            ("Collectibles".into(), format!("{} / {}", s.collectibles, crate::rounds::collectibles_total(g))),
-            ("Assassinations".into(), s.assassinations.to_string()),
-            ("Ships sunk".into(), s.ships_sunk.to_string()),
-            ("Times detected".into(), s.detected.to_string()),
-        ],
-        tiles: vec![
-            Tile {
-                name: "Continue".into(),
-                desc: "Free roam the isles".into(),
-                cost: String::new(),
-                icon: "sail".into(),
-                disabled: false,
-            },
-            Tile {
-                name: "Replay a Round".into(),
-                desc: "Chase a Full Pour".into(),
-                cost: String::new(),
-                icon: "repair".into(),
-                disabled: false,
-            },
-            Tile {
-                name: "Title".into(),
-                desc: "Back to the title".into(),
-                cost: String::new(),
-                icon: "keg".into(),
-                disabled: false,
-            },
-        ],
+        checklist,
+        stats: result_stats(
+            &format!("{mins}:{secs:02}"),
+            s.reales,
+            s.collectibles as usize,
+            crate::rounds::collectibles_total(g),
+            s.assassinations,
+            s.ships_sunk,
+            s.detected,
+        ),
+        tiles: result_tiles(),
         focus,
     }
 }
 
-fn teach_prompt(what: &str) -> Option<(&'static str, &'static str)> {
+/// The results screen's statistics, labelled.
+pub fn result_stats(
+    time: &str,
+    reales: u32,
+    collectibles: usize,
+    total: usize,
+    assassinations: u32,
+    sunk: u32,
+    detected: u32,
+) -> Vec<(String, String)> {
+    vec![
+        (t!("results.time"), time.to_string()),
+        (t!("results.reales"), reales.to_string()),
+        (t!("results.collectibles"), t!("results.of", count = collectibles, total = total)),
+        (t!("results.assassinations"), assassinations.to_string()),
+        (t!("results.ships_sunk"), sunk.to_string()),
+        (t!("results.detected"), detected.to_string()),
+    ]
+}
+
+/// The results screen's three choices (`rounds::results_input` reads them by position).
+pub fn result_tiles() -> Vec<Tile> {
+    [
+        (t!("results.continue"), t!("results.continue.desc"), "sail"),
+        (t!("results.replay"), t!("results.replay.desc"), "repair"),
+        (t!("results.title_screen"), t!("results.title_screen.desc"), "keg"),
+    ]
+    .into_iter()
+    .map(|(name, desc, icon)| Tile { name, desc, cost: String::new(), icon: icon.into(), disabled: false })
+    .collect()
+}
+
+fn teach_prompt(what: &str) -> Option<(&'static str, String)> {
     Some(match what {
-        "sails" => ("move_up", "Raise the sails"),
-        "steer" => ("move_side", "Steer"),
-        "spyglass" => ("tools", "Spyglass (hold), fire to tag"),
-        "broadside" => ("fire", "Fire the guns you look at"),
-        "brace" => ("interact", "Brace when gunports glow"),
-        "board" => ("jump", "Board"),
-        "counter" => ("interact", "Counter on the glint"),
-        "leave_helm" => ("interact", "Hold to leave the helm"),
-        "climb" => ("jump", "Free-run + jump: climb"),
-        "survey" => ("interact", "Survey"),
-        "leap" => ("jump", "Leap of Spirits"),
-        "gull" => ("gull", "Gull Sight"),
-        "assassinate" => ("attack", "Assassinate"),
-        "whistle" => ("whistle", "Whistle"),
+        "sails" => ("move_up", t!("teach.sails")),
+        "steer" => ("move_side", t!("teach.steer")),
+        "spyglass" => ("tools", t!("teach.spyglass")),
+        "broadside" => ("fire", t!("teach.broadside")),
+        "brace" => ("interact", t!("teach.brace")),
+        "board" => ("jump", t!("prompt.board")),
+        "counter" => ("interact", t!("teach.counter")),
+        "leave_helm" => ("interact", t!("teach.leave_helm")),
+        "climb" => ("jump", t!("teach.climb")),
+        "survey" => ("interact", t!("prompt.survey")),
+        "leap" => ("jump", t!("prompt.leap")),
+        "gull" => ("gull", t!("teach.gull")),
+        "assassinate" => ("attack", t!("teach.assassinate")),
+        "whistle" => ("whistle", t!("teach.whistle")),
         _ => return None,
     })
 }
@@ -351,7 +375,7 @@ fn markers_for(g: &BlackTap, sim: &Sim, w: &crate::world::World, m: &str, ui: &m
                 ui.markers.push(WorldMarker {
                     pos: Vec3::new(f.pos.x, 2.0, f.pos.y),
                     kind: MarkerKind::Objective,
-                    label: "Flotsam".into(),
+                    label: t!("hud.flotsam"),
                     bar: None,
                     distance: true,
                 });
@@ -362,7 +386,7 @@ fn markers_for(g: &BlackTap, sim: &Sim, w: &crate::world::World, m: &str, ui: &m
                 ui.markers.push(WorldMarker {
                     pos: s.world(Vec3::Y * 24.0),
                     kind: MarkerKind::Objective,
-                    label: s.name.clone(),
+                    label: ship_name(s).text(),
                     bar: Some(s.frac()),
                     distance: true,
                 });
@@ -373,7 +397,7 @@ fn markers_for(g: &BlackTap, sim: &Sim, w: &crate::world::World, m: &str, ui: &m
                 ui.markers.push(WorldMarker {
                     pos: s.world(Vec3::Y * 14.0),
                     kind: MarkerKind::Objective,
-                    label: s.name.clone(),
+                    label: ship_name(s).text(),
                     bar: Some(s.frac()),
                     distance: true,
                 });
@@ -385,7 +409,7 @@ fn markers_for(g: &BlackTap, sim: &Sim, w: &crate::world::World, m: &str, ui: &m
                 ui.markers.push(WorldMarker {
                     pos: bt.pos + Vec3::Y * 14.0,
                     kind: MarkerKind::Objective,
-                    label: format!("{} battery", bt.name),
+                    label: battery_name(&bt.name).text(),
                     bar: Some(bt.hp / bt.hp_max),
                     distance: true,
                 });

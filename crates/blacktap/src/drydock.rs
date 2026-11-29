@@ -28,6 +28,8 @@ use pav_kit::perception::{Heat, Mind, Senses};
 use serde::{Deserialize, Serialize};
 
 use crate::game::{BlackTap, Body, b};
+use crate::lines::{Said, data_line, slug};
+use crate::said;
 use crate::world::World;
 
 /// The people the Drydock places (`[[npc]]` groups in drydock.toml).
@@ -492,7 +494,7 @@ pub fn pre(
     // Nobody dies in the Drydock.
     if g.land.hero.vitals.dead {
         g.land.hero.vitals = Vitals::new(g.land.hero.vitals.max);
-        g.toast("Patched up: nobody dies in the Drydock");
+        g.toast(said!("drydock.toast.patched"));
     }
     // A boarding action: the practice fighters step aside (its surrender counts officers).
     if g.land.boarding.is_some() && !g.dock.hidden {
@@ -564,8 +566,9 @@ fn switches(g: &mut BlackTap, dt: f32) {
     }
     // The game names a silenced battery after Fort Abstinence's: Gun Rock's is a target.
     if g.sea.destroyed_order.last().map(|s| s.as_str()) == Some("gun_rock") {
-        for t in g.toasts.iter_mut().filter(|t| t.text == "Mortar Tower silenced") {
-            t.text = "Gun Rock silenced: sail through the ring for fresh targets".into();
+        let silenced = said!("toast.battery_silenced", battery = crate::rounds::battery_name("gun_rock"));
+        for t in g.toasts.iter_mut().filter(|t| t.text == silenced) {
+            t.text = said!("drydock.toast.gun_rock_silenced");
         }
     }
 }
@@ -594,7 +597,7 @@ pub fn post(g: &mut BlackTap, sim: &mut Sim, dt: f32, _events: &mut Vec<SimEvent
         }
         g.dock.hulk = None;
         g.dock.hulk_wait = 10.0;
-        g.toast("Prize taken: a fresh hulk is on her way");
+        g.toast(said!("drydock.toast.prize"));
     }
     if g.dock.hidden && g.land.boarding.is_none() {
         for group in FIGHTERS {
@@ -734,7 +737,7 @@ fn fx_board(g: &mut BlackTap, sim: &mut Sim) {
     if let Some(pid) = sim.state.player {
         sim.set_position(pid, to);
     }
-    g.toast("Aboard: hold Interact at the wheel to take the helm");
+    g.toast(said!("drydock.toast.aboard"));
 }
 
 /// Pier: the Black Tap back at her mooring (wherever she was left).
@@ -747,7 +750,7 @@ fn fx_home(g: &mut BlackTap, sim: &mut Sim) {
     }
     moor(g);
     spawn_deck(g, sim);
-    g.toast("The Black Tap is back at the pier");
+    g.toast(said!("drydock.toast.home"));
 }
 
 /// Pier: hull, sails, kegs and stores full.
@@ -764,7 +767,7 @@ fn fx_refit(g: &mut BlackTap) {
     }
     g.sea.timber = g.sea.timber.max(6);
     g.sea.iron = g.sea.iron.max(2);
-    g.toast("Refitted: hull, sails, kegs and timber");
+    g.toast(said!("drydock.toast.refit"));
 }
 
 /// Map table and UI gallery: an overlay with sample data while the player stays at the station.
@@ -778,9 +781,17 @@ fn fx_overlay(g: &mut BlackTap, kind: &str) {
 }
 
 /// Compass point a direction comes from.
-fn compass(heading: f32) -> &'static str {
-    const NAMES: [&str; 8] = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
-    NAMES[((heading.rem_euclid(360.0) + 22.5) / 45.0) as usize % 8]
+fn compass(heading: f32) -> Said {
+    match ((heading.rem_euclid(360.0) + 22.5) / 45.0) as usize % 8 {
+        0 => said!("drydock.from.north"),
+        1 => said!("drydock.from.north_east"),
+        2 => said!("drydock.from.east"),
+        3 => said!("drydock.from.south_east"),
+        4 => said!("drydock.from.south"),
+        5 => said!("drydock.from.south_west"),
+        6 => said!("drydock.from.west"),
+        _ => said!("drydock.from.north_west"),
+    }
 }
 
 /// Sailing lane: the wind swings 90° (veers clockwise or backs).
@@ -788,7 +799,7 @@ fn fx_wind(g: &mut BlackTap, veer: bool) {
     let w = g.sea.wind;
     g.sea.wind = if veer { Vec2::new(-w.y, w.x) } else { Vec2::new(w.y, -w.x) };
     let from = compass(pav_kit::naval::heading_of(-g.sea.wind));
-    g.toast(&format!("The wind {} 90: now from the {from}", if veer { "veers" } else { "backs" }));
+    g.toast(if veer { said!("drydock.toast.wind_veers", from = from) } else { said!("drydock.toast.wind_backs", from = from) });
 }
 
 /// Sailing lane: six fresh crates down the lane.
@@ -799,19 +810,19 @@ fn fx_flotsam(g: &mut BlackTap) {
         let p = w.marker_xz(&format!("flotsam_{i}"));
         g.sea.add_float(p, crate::sea::FloatKind::Flotsam);
     }
-    g.toast("Fresh flotsam down the lane");
+    g.toast(said!("drydock.toast.flotsam"));
 }
 
 /// Gunnery range: fresh dummy hulls and the battery rebuilt.
 fn fx_gunnery(g: &mut BlackTap) {
     fresh_targets(g);
-    g.toast("Fresh targets on the range");
+    g.toast(said!("drydock.toast.targets"));
 }
 
 /// Duel buoy: a hostile Temperance schooner comes for the Black Tap.
 fn fx_duel(g: &mut BlackTap) {
     if g.dock.duel.and_then(|id| g.sea.ship(id)).is_some_and(|s| s.alive()) {
-        g.toast("The schooner is still out there");
+        g.toast(said!("drydock.toast.duel_busy"));
         return;
     }
     let c = g.content();
@@ -829,7 +840,7 @@ fn fx_duel(g: &mut BlackTap) {
     g.sea.add_captain(id, CaptainKind::Schooner, Vec::new(), None, true);
     g.dock.duel = Some(id);
     g.music = "sea_combat".into();
-    g.toast("The TS Teetotal answers the challenge");
+    g.toast(said!("drydock.toast.duel"));
 }
 
 /// Mortar yard: the mortar on the rock is armed, or stood down.
@@ -837,12 +848,12 @@ fn fx_mortar(g: &mut BlackTap) {
     if let Some(id) = g.dock.mortar.take() {
         g.sea.batteries.retain(|b| b.id != id);
         g.sea.shells.clear();
-        g.toast("The mortar stands down");
+        g.toast(said!("drydock.toast.mortar_off"));
         return;
     }
     let at = g.world().marker("mortar_pos").unwrap_or(Vec3::new(118.0, 10.0, 28.0));
     g.dock.mortar = Some(g.sea.add_battery("mortar", BatteryKind::Mortar, at, 1, 600.0, 175.0));
-    g.toast("Mortar armed: steer out of the red rings");
+    g.toast(said!("drydock.toast.mortar_on"));
 }
 
 /// Boarding hulk: a fresh one at her mooring.
@@ -851,7 +862,7 @@ fn fx_hulk(g: &mut BlackTap) {
         return;
     }
     fresh_hulk(g);
-    g.toast("A fresh hulk to board");
+    g.toast(said!("drydock.toast.hulk"));
 }
 
 /// Traversal: straight up to a named spot (a roof, the wall's walk, the lantern roof).
@@ -868,14 +879,14 @@ fn fx_lift(g: &mut BlackTap, sim: &mut Sim, marker: &str) {
 /// Traversal: the world at 40% speed (off at the helm or on the pad again).
 fn fx_slowmo(g: &mut BlackTap) {
     g.dock.slowmo = !g.dock.slowmo;
-    g.toast(if g.dock.slowmo { "Slow motion on" } else { "Slow motion off" });
+    g.toast(if g.dock.slowmo { said!("drydock.toast.slowmo_on") } else { said!("drydock.toast.slowmo_off") });
 }
 
 /// Haystack tower: the perches can be surveyed again.
 fn fx_survey_reset(g: &mut BlackTap) {
     g.mission.flags.retain(|f| !f.starts_with("surveyed_") && !f.starts_with("on_"));
     g.stealth.revealed.clear();
-    g.toast("The perches can be surveyed again");
+    g.toast(said!("drydock.toast.survey_reset"));
 }
 
 /// Combat ring: the dummies see and fight.
@@ -885,7 +896,7 @@ fn fx_spar(g: &mut BlackTap, sim: &mut Sim) {
         n.senses = crate::looks::senses(&n.kind);
         n.mind.alert(at);
     }
-    g.toast("Spar! Counter on the glint");
+    g.toast(said!("drydock.toast.spar"));
 }
 
 /// Combat ring: the dummies stop, forget and go back to their marks.
@@ -904,19 +915,19 @@ fn fx_stand_down(g: &mut BlackTap) {
         }
         g.land.tokens.give_back(id.0);
     }
-    g.toast("The dummies stand down");
+    g.toast(said!("drydock.toast.stand_down"));
 }
 
 /// Combat ring: strikes wind up in slow motion.
 fn fx_slow_tells(g: &mut BlackTap) {
     g.dock.slow_tells = !g.dock.slow_tells;
-    g.toast(if g.dock.slow_tells { "Slow-motion tells on" } else { "Slow-motion tells off" });
+    g.toast(if g.dock.slow_tells { said!("drydock.toast.slow_tells_on") } else { said!("drydock.toast.slow_tells_off") });
 }
 
 /// Combat ring, market: the group as new.
 fn fx_fresh(g: &mut BlackTap, sim: &mut Sim, group: &str) {
     respawn_group(g, sim, group);
-    g.toast(if group == "market" { "A fresh crowd" } else { "Fresh dummies" });
+    g.toast(if group == "market" { said!("drydock.toast.crowd") } else { said!("drydock.toast.dummies") });
 }
 
 /// Tool range: every tool, both pistols and the grog.
@@ -925,7 +936,7 @@ fn fx_restock(g: &mut BlackTap) {
     hero.tools.stock = Tools::full().stock;
     hero.pistols = [0.0; 2];
     hero.grog = hero.grog.max(3);
-    g.toast("Tools restocked");
+    g.toast(said!("drydock.toast.restock"));
 }
 
 /// Tool range: the dummies wake (and the fallen get up).
@@ -942,13 +953,13 @@ fn fx_wake(g: &mut BlackTap, sim: &mut Sim) {
             n.senses = blind();
         }
     }
-    g.toast("The dummies are awake");
+    g.toast(said!("drydock.toast.wake"));
 }
 
 /// Stealth yard: the debug vision cones on or off.
 fn fx_cones(g: &mut BlackTap) {
     g.dock.hide_cones = !g.dock.hide_cones;
-    g.toast(if g.dock.hide_cones { "Vision cones hidden" } else { "Vision cones shown" });
+    g.toast(if g.dock.hide_cones { said!("drydock.toast.cones_hidden") } else { said!("drydock.toast.cones_shown") });
 }
 
 /// Stealth yard: fresh guards, no heat, no alarm.
@@ -956,7 +967,7 @@ fn fx_yard_reset(g: &mut BlackTap, sim: &mut Sim) {
     respawn_group(g, sim, "yard");
     g.stealth.heat = Heat::default();
     g.stealth.alarm = 0.0;
-    g.toast("Fresh guards in the yard");
+    g.toast(said!("drydock.toast.guards"));
 }
 
 /// Market, poster wall: a crime seen (heat +1), or all forgotten.
@@ -967,13 +978,13 @@ fn fx_heat(g: &mut BlackTap, up: bool) {
         g.stealth.heat = Heat::default();
     }
     let level = g.stealth.heat.level();
-    g.toast(&format!("Heat {level}"));
+    g.toast(said!("drydock.toast.heat", level = level));
 }
 
 /// Poster wall: every poster back up.
 fn fx_repost(g: &mut BlackTap) {
     g.stealth.posters_down.clear();
-    g.toast("The posters are back up");
+    g.toast(said!("drydock.toast.posters"));
 }
 
 /// Theatre: Last Words (letterbox, white mist, slow time, three lines).
@@ -1001,7 +1012,7 @@ fn fx_line(g: &mut BlackTap) {
 
 /// Theatre: a Round-style banner.
 fn fx_banner(g: &mut BlackTap) {
-    g.banner("THE DRYDOCK", "A banner, as each Round opens", GOLD);
+    g.banner(said!("drydock.banner"), said!("drydock.banner.sub"), GOLD);
 }
 
 /// Jukebox: the next (or previous) song in music.toml.
@@ -1029,7 +1040,7 @@ fn fx_song(g: &mut BlackTap, next: bool) {
     };
     g.dock.song = Some(i);
     g.music = list[i].clone();
-    g.toast(&format!("Now playing: {}", pretty(&list[i])));
+    g.toast(said!("drydock.toast.song", song = Said::name(pretty(&list[i]))));
 }
 
 /// Jukebox: solo the next ambience layer (then back to the game's mix).
@@ -1037,10 +1048,10 @@ fn fx_mix(g: &mut BlackTap) {
     let layers = ambience_layers();
     g.dock.mix = (g.dock.mix + 1) % (layers.len() + 1);
     let text = match g.dock.mix.checked_sub(1).and_then(|i| layers.get(i)) {
-        Some(l) => format!("Ambience: {} alone", pretty(l)),
-        None => "Ambience: the game's mix".to_string(),
+        Some(l) => said!("drydock.toast.ambience_solo", layer = Said::name(pretty(l))),
+        None => said!("drydock.toast.ambience_mix"),
     };
-    g.toast(&text);
+    g.toast(text);
 }
 
 /// Jukebox: the next cue in the sound bank, played at the pad.
@@ -1053,7 +1064,7 @@ fn fx_sound(g: &mut BlackTap, at: Vec3, events: &mut Vec<SimEvent>) {
     let i = g.dock.sound.map(|i| (i + 1) % n).unwrap_or(0);
     g.dock.sound = Some(i);
     events.push(SimEvent::cue(&cues[i], at + Vec3::Y));
-    g.toast(&format!("Sound {}/{n}: {}", i + 1, cues[i]));
+    g.toast(said!("drydock.toast.sound", n = i + 1, total = n, cue = Said::name(cues[i].clone())));
 }
 
 /// Weather pads: an atmosphere preset (sky, light, fog, sea state).
@@ -1063,7 +1074,7 @@ fn fx_atmos(g: &mut BlackTap, name: &str) {
         return;
     }
     g.set_atmosphere(name, 2.0);
-    g.toast(&format!("Weather: {}", pretty(name)));
+    g.toast(said!("drydock.toast.weather", preset = Said::name(pretty(name))));
 }
 
 /// Weather pads: the storm with a gale and two waterspouts crossing the sailing lane.
@@ -1080,7 +1091,7 @@ fn fx_squall(g: &mut BlackTap) {
             life: 90.0,
         });
     }
-    g.toast("Squall: a gale and waterspouts in the lane");
+    g.toast(said!("drydock.toast.squall"));
 }
 
 /// Camera bench: the camera context while standing at the bench.
@@ -1102,7 +1113,7 @@ fn fx_rumble(g: &mut BlackTap, kind: &str) {
         _ => (0.7, (1.0, 0.9, 450)),
     };
     g.shake(shake, rumble);
-    g.toast(&format!("Rumble: {}", pretty(kind)));
+    g.toast(said!("drydock.toast.rumble", kind = Said::name(pretty(kind))));
 }
 
 // ---------------------------------------------------------------- presentation
@@ -1413,9 +1424,9 @@ fn sample_overlay(g: &BlackTap, sim: &Sim, kind: &str) -> Option<Overlay> {
             slots: Tool::ALL
                 .iter()
                 .map(|t| Tile {
-                    name: t.name().into(),
-                    desc: "A sample of the tool wheel".into(),
-                    cost: format!("×{}", g.land.hero.tools.count(*t).min(99)),
+                    name: crate::stealth::tool_name(*t),
+                    desc: pav_core::t!("drydock.sample.wheel"),
+                    cost: crate::stealth::tool_count(g.land.hero.tools.count(*t).min(99)),
                     icon: format!("{t:?}").to_lowercase(),
                     disabled: g.land.hero.tools.count(*t) == 0,
                 })
@@ -1423,33 +1434,19 @@ fn sample_overlay(g: &BlackTap, sim: &Sim, kind: &str) -> Option<Overlay> {
             selected: 0,
         },
         "results" => Overlay::Results(Results {
-            title: "TAB I — THE DRY RUN (SAMPLE)".into(),
+            title: pav_core::t!("drydock.sample.results"),
             pour: 82.0,
-            checklist: vec![
-                ("Collect all three flotsam crates".into(), true),
-                ("Disable the Restraint with chain shot".into(), true),
-                ("Silence the mortar first".into(), false),
-                ("Air-assassinate the courier".into(), true),
-            ],
-            stats: vec![
-                ("Time".into(), "41:07".into()),
-                ("Reales".into(), "1250".into()),
-                ("Collectibles".into(), "14 / 26".into()),
-                ("Assassinations".into(), "17".into()),
-                ("Ships sunk".into(), "6".into()),
-                ("Times detected".into(), "2".into()),
-            ],
-            tiles: ["Continue", "Replay a Round", "Title"]
+            // The first four Rounds' first optional objectives, three of them done.
+            checklist: g
+                .content()
+                .missions
                 .iter()
-                .zip(["sail", "repair", "keg"])
-                .map(|(n, i)| Tile {
-                    name: (*n).into(),
-                    desc: String::new(),
-                    cost: String::new(),
-                    icon: i.into(),
-                    disabled: false,
-                })
+                .filter_map(|m| m.optional.first().map(|o| crate::lines::round_optional(m, o).text()))
+                .take(4)
+                .zip([true, true, false, true])
                 .collect(),
+            stats: crate::present::result_stats("41:07", 1250, 14, 26, 17, 6, 2),
+            tiles: crate::present::result_tiles().into_iter().map(|t| Tile { desc: String::new(), ..t }).collect(),
             focus: 0,
         }),
         "map" => Overlay::Map { cursor: BlackTap::player_feet(sim).map(flat).unwrap_or_default(), zoom: 2.0 },
@@ -1458,33 +1455,56 @@ fn sample_overlay(g: &BlackTap, sim: &Sim, kind: &str) -> Option<Overlay> {
     })
 }
 
+/// A station's name, lesson and pad labels, in the language in use (lines made from
+/// drydock.toml).
+fn station_name(s: &Station) -> String {
+    data_line(&format!("drydock.station.{}.name", slug(&s.key)), &s.name)
+}
+
+fn station_learn(s: &Station) -> String {
+    data_line(&format!("drydock.station.{}.learn", slug(&s.key)), &s.learn)
+}
+
+fn pad_label(st: &Stations, p: &Pad) -> String {
+    let key = st.list.get(p.station).map(|s| slug(&s.key)).unwrap_or_default();
+    data_line(&format!("drydock.station.{key}.pad.{}", slug(&p.effect)), &p.label)
+}
+
 /// The station guide, the pad underfoot, sea stations on the HUD, the gallery's overlay.
 pub fn ui(g: &BlackTap, sim: &Sim, ui: &mut UiModel) {
     let st = stations(g);
     if let Some(s) = g.dock.station.as_deref().and_then(|k| st.by_key(k)) {
         ui.objective = Some(Objective {
-            title: s.name.to_uppercase(),
-            text: s.learn.clone(),
-            optional: s.pads.iter().map(|&i| (st.pads[i].label.clone(), g.dock.fired.contains_key(&st.pads[i].effect))).collect(),
+            title: station_name(s).to_uppercase(),
+            text: station_learn(s),
+            optional: s
+                .pads
+                .iter()
+                .map(|&i| (pad_label(&st, &st.pads[i]), g.dock.fired.contains_key(&st.pads[i].effect)))
+                .collect(),
             age: g.time - g.dock.since,
         });
     }
     if let Some(p) = g.dock.on_pad.or(g.dock.ship_pad).and_then(|i| st.pads.get(i)) {
-        ui.prompts.push(Prompt::new("interact", p.label.clone()));
+        ui.prompts.push(Prompt::new("interact", pad_label(&st, p)));
     }
     if g.body == Body::Helm {
         for s in st.list.iter().filter(|s| s.afloat && g.dock.station.as_deref() != Some(s.key.as_str())) {
             ui.markers.push(WorldMarker {
                 pos: s.sign + Vec3::Y * 12.0,
                 kind: MarkerKind::Waypoint,
-                label: s.name.clone(),
+                label: station_name(s),
                 bar: None,
                 distance: true,
             });
         }
     }
     if g.dock.slowmo {
-        ui.hud.push(HudItem::Counter { icon: "clock".into(), label: "Slow motion".into(), value: "on".into() });
+        ui.hud.push(HudItem::Counter {
+            icon: "clock".into(),
+            label: pav_core::t!("drydock.hud.slowmo"),
+            value: pav_core::t!("drydock.hud.on"),
+        });
     }
     if let Some(o) = g.dock.overlay.as_deref().and_then(|k| sample_overlay(g, sim, k)) {
         ui.overlay = Some(o);

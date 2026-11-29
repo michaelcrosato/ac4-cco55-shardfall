@@ -28,7 +28,7 @@ The engine evaluation is separate from this block: [`docs/ENGINE_ANALYSIS.md`](d
 ## How to play
 
 - **Browser:** open
-  [`dist/Assassins-Creed-IV-Black-Flag-AssassinsKegBlackTap-W9-2026-11-28-Claude-Opus-5.5.html`](dist/)
+  [`dist/Assassins-Creed-IV-Black-Flag-AssassinsKegBlackTap-W9-2026-11-29-Claude-Opus-5.5.html`](dist/)
   in Chrome or Edge (WebGPU), straight from disk (`file://`) — no server, no other files. A
   gamepad is best (DualSense and Xbox glyphs follow the last device you touched); keyboard and
   mouse work too. On a phone the page plays the attract demo; tap ☰ for the menu and About.

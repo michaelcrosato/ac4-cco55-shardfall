@@ -203,6 +203,32 @@ pub fn add_kit_lines(f: fn(&mut Book)) {
     *STATE.write().unwrap() = None;
 }
 
+/// Makes the book of the game whose scene is being built the one in use (a hook game's own;
+/// `None`: Shardfall's), keeping the language and the control labels, so tools and tests that
+/// load a scene show its game's words. Nothing happens when that book is already in use (the
+/// app chose it at start). Kits' lines stay.
+pub fn use_scene_book(f: Option<fn() -> Book>) {
+    let same = match (*SOURCE.read().unwrap(), f) {
+        (None, None) => true,
+        (Some(a), Some(b)) => std::ptr::fn_addr_eq(a, b),
+        _ => false,
+    };
+    if same {
+        return;
+    }
+    let kept = STATE.read().unwrap().as_ref().map(|s| (s.lang.clone(), s.control));
+    *SOURCE.write().unwrap() = f;
+    *STATE.write().unwrap() = None;
+    if let Some((lang, control)) = kept {
+        with_state(|_| ());
+        if let Some(s) = STATE.write().unwrap().as_mut() {
+            s.lang = lang;
+            s.control = control;
+            rebuild(s);
+        }
+    }
+}
+
 /// The book in use, kits' lines included (what `pav lines` prints and the page carries).
 pub fn full_book() -> Book {
     let mut b = SOURCE.read().unwrap().map(|f| f()).unwrap_or_else(crate::arpg::lines::book);
