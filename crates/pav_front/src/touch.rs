@@ -11,7 +11,7 @@
 //!   buttons above the main ones while they apply; a cinematic gets a hold-to-skip button, the
 //!   map a close button, and the game's choices (tiles, results) are tapped where they are: a
 //!   tap on another choice moves to it, a tap on the chosen one confirms.
-//! - **Flicks dismiss:** a quick swipe that starts on a toast, a subtitle, a banner or the
+//! - **Swipes dismiss:** a swipe that starts on a toast, a subtitle, a banner or the
 //!   objective dismisses it ([`TouchOut::swipes`] and [`Touch::dismissed_at`]); in a menu the
 //!   app takes a flick as Back.
 //! - **Assists** (the game's to define): while the player plays by touch the app holds the
@@ -371,7 +371,6 @@ struct Finger {
     role: Role,
     start: Pos2,
     pos: Pos2,
-    t0: f32,
 }
 
 /// Touch play's state: fingers, toggles and what they asked for since the last frame.
@@ -479,12 +478,12 @@ impl Touch {
         !self.fingers.is_empty()
     }
 
-    /// A touch: `id` names the finger, `pos` is in points, `time` in seconds.
-    pub fn event(&mut self, id: u64, phase: Phase, pos: Pos2, time: f32) {
+    /// A touch: `id` names the finger, `pos` is in points.
+    pub fn event(&mut self, id: u64, phase: Phase, pos: Pos2) {
         match phase {
             Phase::Start => {
                 let role = self.land(pos);
-                self.fingers.insert(id, Finger { role, start: pos, pos, t0: time });
+                self.fingers.insert(id, Finger { role, start: pos, pos });
             }
             Phase::Move => {
                 if let Some(f) = self.fingers.get_mut(&id) {
@@ -504,10 +503,11 @@ impl Touch {
             }
             Phase::End | Phase::Cancel => {
                 if let Some(f) = self.fingers.remove(&id) {
+                    // A swipe: a finger that travelled far before it lifted, at any speed (the
+                    // app may see a quick one's lift a slow frame late).
                     let d = pos - f.start;
-                    let quick = time - f.t0 <= 0.45;
                     let far = d.length() >= 9.0 * self.unit();
-                    if phase == Phase::End && quick && far && matches!(f.role, Role::Look | Role::Still) {
+                    if phase == Phase::End && far && matches!(f.role, Role::Look | Role::Still) {
                         self.swipes.push(Swipe { from: f.start, dir: d.normalized() });
                     }
                 }
@@ -873,11 +873,11 @@ mod tests {
     #[test]
     fn a_thumb_on_the_left_steers_and_a_finger_on_the_right_looks_at_the_same_time() {
         let mut t = ready(landscape());
-        t.event(1, Phase::Start, pos2(300.0, 800.0), 0.0);
-        t.event(2, Phase::Start, pos2(1300.0, 400.0), 0.0);
+        t.event(1, Phase::Start, pos2(300.0, 800.0));
+        t.event(2, Phase::Start, pos2(1300.0, 400.0));
         let r = t.layout().unwrap().stick_radius;
-        t.event(1, Phase::Move, pos2(300.0 + r, 800.0), 0.1);
-        t.event(2, Phase::Move, pos2(1400.0, 400.0), 0.1);
+        t.event(1, Phase::Move, pos2(300.0 + r, 800.0));
+        t.event(2, Phase::Move, pos2(1400.0, 400.0));
         let out = t.take(1.0 / 60.0);
         assert!(out.stick.x > 0.99 && out.stick.y.abs() < 1e-3, "{:?}", out.stick);
         assert!(out.look.x > 0.0 && out.look.y.abs() < 1e-3, "{:?}", out.look);
@@ -891,25 +891,25 @@ mod tests {
     fn a_button_is_pressed_once_and_held_while_touched_and_a_toggle_flips() {
         let mut t = ready(portrait());
         let attack = centre_of(&t, &Control::Main(0));
-        t.event(7, Phase::Start, attack, 0.0);
+        t.event(7, Phase::Start, attack);
         let a = t.take(0.016);
         assert_eq!(a.pressed, vec!["attack".to_string()]);
         assert!(a.held.contains(&"attack".to_string()));
         let b = t.take(0.016);
         assert!(b.pressed.is_empty() && b.held.contains(&"attack".to_string()));
-        t.event(7, Phase::End, attack, 0.2);
+        t.event(7, Phase::End, attack);
         assert!(t.take(0.016).held.is_empty());
         // A tap shorter than a frame still presses.
-        t.event(8, Phase::Start, attack, 1.0);
-        t.event(8, Phase::End, attack, 1.001);
+        t.event(8, Phase::Start, attack);
+        t.event(8, Phase::End, attack);
         assert_eq!(t.take(0.016).pressed, vec!["attack".to_string()]);
         let sneak = centre_of(&t, &Control::Main(2));
-        t.event(9, Phase::Start, sneak, 2.0);
-        t.event(9, Phase::End, sneak, 2.1);
+        t.event(9, Phase::Start, sneak);
+        t.event(9, Phase::End, sneak);
         assert!(t.take(0.016).held.contains(&"crouch".to_string()));
         assert!(t.take(0.016).held.contains(&"crouch".to_string()));
-        t.event(10, Phase::Start, sneak, 3.0);
-        t.event(10, Phase::End, sneak, 3.1);
+        t.event(10, Phase::Start, sneak);
+        t.event(10, Phase::End, sneak);
         assert!(!t.take(0.016).held.contains(&"crouch".to_string()));
     }
 
@@ -919,7 +919,7 @@ mod tests {
         let ctx = TouchContext { prompts: vec![("interact".into(), "Leave the helm".into(), true)], ..Default::default() };
         t.set_context(landscape(), ctx);
         let at = centre_of(&t, &Control::Popup(0));
-        t.event(1, Phase::Start, at, 0.0);
+        t.event(1, Phase::Start, at);
         let out = t.take(0.016);
         assert_eq!(out.pressed, vec!["interact".to_string()]);
         assert!(t.take(0.016).held.contains(&"interact".to_string()));
@@ -935,14 +935,14 @@ mod tests {
     }
 
     #[test]
-    fn a_flick_on_a_toast_dismisses_it_and_a_slow_drag_does_not() {
+    fn a_swipe_on_a_toast_dismisses_it_and_a_short_drag_does_not() {
         let mut t = Touch::new(config());
         let toast = Rect::from_min_size(pos2(1400.0, 200.0), vec2(400.0, 60.0));
         let ctx = TouchContext { dismiss: vec![("toast:Saved".into(), toast)], ..Default::default() };
         t.set_context(landscape(), ctx.clone());
-        t.event(1, Phase::Start, pos2(1500.0, 230.0), 0.0);
-        t.event(1, Phase::Move, pos2(1800.0, 230.0), 0.1);
-        t.event(1, Phase::End, pos2(1800.0, 230.0), 0.15);
+        t.event(1, Phase::Start, pos2(1500.0, 230.0));
+        t.event(1, Phase::Move, pos2(1800.0, 230.0));
+        t.event(1, Phase::End, pos2(1800.0, 230.0));
         let out = t.take(0.016);
         assert_eq!(out.swipes.len(), 1);
         // A finger on a toast doesn't turn the camera.
@@ -954,9 +954,16 @@ mod tests {
         assert!(t.dismissed().contains("toast:Saved"));
         t.set_context(landscape(), TouchContext::default());
         assert!(t.dismissed().is_empty());
-        // Slow: not a flick.
-        t.event(2, Phase::Start, pos2(1500.0, 230.0), 0.0);
-        t.event(2, Phase::End, pos2(1800.0, 230.0), 2.0);
+        // Short: not a swipe; slow and long: a swipe all the same (a late lift).
+        t.event(2, Phase::Start, pos2(1500.0, 230.0));
+        t.event(2, Phase::End, pos2(1560.0, 230.0));
+        assert!(t.take(0.016).swipes.is_empty());
+        t.event(3, Phase::Start, pos2(1500.0, 230.0));
+        t.event(3, Phase::End, pos2(1800.0, 230.0));
+        assert_eq!(t.take(0.016).swipes.len(), 1);
+        // A cancelled finger (the browser took it) is no swipe.
+        t.event(4, Phase::Start, pos2(1500.0, 230.0));
+        t.event(4, Phase::Cancel, pos2(1800.0, 230.0));
         assert!(t.take(0.016).swipes.is_empty());
     }
 
@@ -966,8 +973,8 @@ mod tests {
         let tiles: Vec<Rect> =
             (0..3).map(|i| Rect::from_min_size(pos2(300.0 + 450.0 * i as f32, 400.0), vec2(400.0, 300.0))).collect();
         t.set_context(landscape(), TouchContext { choices: tiles.clone(), focus: 0, full: true, ..Default::default() });
-        t.event(1, Phase::Start, tiles[2].center(), 0.0);
-        t.event(1, Phase::End, tiles[2].center(), 0.05);
+        t.event(1, Phase::Start, tiles[2].center());
+        t.event(1, Phase::End, tiles[2].center());
         // Two flicks right, each a twentieth of a second on and off.
         let mut flicks = 0;
         let mut was = false;
@@ -981,7 +988,7 @@ mod tests {
         }
         assert_eq!(flicks, 2);
         t.set_context(landscape(), TouchContext { choices: tiles.clone(), focus: 2, full: true, ..Default::default() });
-        t.event(2, Phase::Start, tiles[2].center(), 2.0);
+        t.event(2, Phase::Start, tiles[2].center());
         assert_eq!(t.take(0.016).pressed, vec!["jump".to_string()]);
         // A full-screen overlay: no stick, no main buttons.
         assert!(!t.layout().unwrap().controls.iter().any(|(_, c, _)| matches!(c, Control::Main(_))));
@@ -992,15 +999,15 @@ mod tests {
         let mut t = Touch::new(config());
         t.set_context(portrait(), TouchContext { cinematic: true, ..Default::default() });
         let skip = centre_of(&t, &Control::Skip);
-        t.event(1, Phase::Start, skip, 0.0);
+        t.event(1, Phase::Start, skip);
         assert!(t.take(0.016).held.contains(&"drop".to_string()));
-        t.event(1, Phase::End, skip, 1.0);
+        t.event(1, Phase::End, skip);
         t.set_context(portrait(), TouchContext { map: true, full: true, ..Default::default() });
         let close = centre_of(&t, &Control::CloseMap);
-        t.event(2, Phase::Start, close, 2.0);
+        t.event(2, Phase::Start, close);
         assert_eq!(t.take(0.016).pressed, vec!["map".to_string()]);
         let pause = centre_of(&t, &Control::Pause);
-        t.event(3, Phase::Start, pause, 3.0);
+        t.event(3, Phase::Start, pause);
         assert!(t.take(0.016).pause);
     }
 }

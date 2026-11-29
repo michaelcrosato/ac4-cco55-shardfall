@@ -70,9 +70,19 @@ build on 52in1.
 **Verified**
 - `scripts/check.sh --full`: all green, 800 tests (each Round x 5 seeds, the Tab x 3, every
   moment x 5, 30 min of attract): pad and keyboard play is what it was.
-- `node scripts/browser_check.mjs dist/…html out/browser`: 13 of 13 (desktop; a landscape phone:
-  attract, ☰; a portrait phone: attract → a tap → the title → a tap → the menu; no console
-  errors). Touch play itself is checked natively, not on a real phone.
+- `node scripts/browser_check.mjs dist/…html out/browser`: 23 of 23: desktop; a landscape phone
+  (attract, ☰); a portrait phone (attract → a tap → the title → a tap → the menu); and **touch
+  play in a game on a landscape and a portrait phone**, through Chrome's own touch events (the
+  path a phone's browser takes): New Game; two fingers at once, a thumb on the stick and one
+  turning the view, and the touch controls show with the stick at 0.71; a tap on their pause
+  button pauses; a swipe in the pause menu goes back to the game; no console errors. The app
+  publishes `data-touch` ("on PX,PY SX,SY": the pause button in CSS px, the stick) for it.
+- Fixed by that check: outside play a tap clicked where the finger landed, so a swipe that began
+  on a menu row opened it (Settings); a tap now clicks when the finger lifts without travelling.
+  A swipe is a finger that travelled far before it lifted, at any speed: on the software GPU a
+  frame takes seconds, and the app saw a quick swipe's lift seconds late. The check ignores
+  Chrome's "Ignored attempt to cancel a touchstart" there (the page stuck in a seconds-long
+  frame), which a phone at speed never shows.
 - Captures (`pav front screen=hud touch=true`, 540x960 and 960x540) at sea and on foot, of the
   title, pause and settings in portrait, and of the tiles and results overlays: looked at.
 

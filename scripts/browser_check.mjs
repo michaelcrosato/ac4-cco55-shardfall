@@ -5,6 +5,7 @@
 //   desktop 960x540: title → 11 s untouched → attract (DEMO PLAY) → a key → title again
 //   phone 844x390 (isMobile, hasTouch): boots into attract → tap ☰ → its menu
 //   portrait 390x844: boots into attract → a tap → the title → a tap → the menu (touch play)
+//   touch play, 844x390 and 390x844: New Game, two fingers (stick and look), pause button, flick back
 // Console errors and page errors fail the check.
 //   node scripts/browser_check.mjs dist/<file>.html [out/browser]
 import { execSync } from 'node:child_process';
@@ -61,7 +62,12 @@ function watchConsole(page, label) {
   const errors = [];
   page.on('console', (m) => {
     const text = m.text();
-    if (m.type() === 'error') errors.push(text);
+    // Chrome's intervention when a touch comes while the page is stuck in a frame: on the software
+    // GPU a frame blocks the main thread for seconds, so Chrome stops waiting for the page and
+    // marks later touches uncancelable. A phone answers in milliseconds, and the page's
+    // touch-action: none lets nothing scroll either way.
+    const busy = /Ignored attempt to cancel a touch\w* event with cancelable=false/.test(text);
+    if (m.type() === 'error' && !busy) errors.push(text);
     if (/frontend:|demo_stall|panic|error|touch/i.test(text)) console.log(`  [${label} console.${m.type()}] ${text.slice(0, 200)}`);
   });
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -109,7 +115,7 @@ async function waitMode(page, want, timeoutMs) {
 }
 
 // ---- desktop
-if (!process.argv.includes('--phone-only')) {
+if (!process.argv.includes('--phone-only') && !process.argv.includes('--touch-only')) {
   const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
   // SwiftShader under load can take longer than Playwright's 30 s to load the page.
   page.setDefaultNavigationTimeout(180000);
@@ -148,10 +154,11 @@ if (!process.argv.includes('--phone-only')) {
   await page.close();
 }
 
+const touchOnly = process.argv.includes('--touch-only');
 // ---- phones (isMobile, hasTouch): boot into attract; the ☰ button opens the phone menu; a tap
 // on the game goes to the title ("Tap to start") and a tap there opens the menu, where touch play
 // starts. Landscape (844x390) and portrait (390x844).
-for (const [name, viewport] of [['phone', { width: 844, height: 390 }], ['portrait', { width: 390, height: 844 }]]) {
+for (const [name, viewport] of touchOnly ? [] : [['phone', { width: 844, height: 390 }], ['portrait', { width: 390, height: 844 }]]) {
   const ctx = await browser.newContext({ viewport, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   page.setDefaultNavigationTimeout(180000);
@@ -186,6 +193,69 @@ for (const [name, viewport] of [['phone', { width: 844, height: 390 }], ['portra
     report('portrait: a tap on the title → the menu', m3 === 'menu', `mode=${m3}`);
     await shot(page, `${outDir}/portrait_menu.png`);
   }
+  report(`${name}: no console errors`, errors.length === 0, errors.slice(0, 5).join(' | '));
+  await ctx.close();
+}
+
+// ---- touch play in a game, on phones in both orientations, through the browser's own touch
+// events: New Game; two fingers at once (a thumb on the stick, one turning the view): the touch
+// controls show and the stick moves; a tap on their pause button pauses; a flick in the pause
+// menu goes back to the game. The app publishes data-touch: "on PX,PY SX,SY" (the pause button's
+// centre in CSS px, the stick in hundredths) or "off".
+for (const [name, viewport] of [['touch landscape', { width: 844, height: 390 }], ['touch portrait', { width: 390, height: 844 }]]) {
+  const ctx = await browser.newContext({ viewport, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  page.setDefaultNavigationTimeout(180000);
+  const errors = watchConsole(page, name);
+  await page.goto(url);
+  await waitMode(page, ['attract'], 180000);
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  const tap = async (x, y) => {
+    await touch('touchStart', [{ x, y, id: 1 }]);
+    await touch('touchEnd', []);
+  };
+  const { width: w, height: h } = viewport;
+  await tap(w / 2, h * 0.6);
+  await waitMode(page, ['title'], 30000);
+  await tap(w / 2, h * 0.6);
+  await waitMode(page, ['menu'], 30000);
+  // New Game (the first item of a fresh profile's menu).
+  await page.keyboard.press('Enter');
+  const m1 = await waitMode(page, ['play'], 300000);
+  report(`${name}: New Game → play`, m1 === 'play', `mode=${m1}`);
+  const touchState = () => page.evaluate(() => document.body.dataset.touch || '');
+  const waitTouch = async (ok, ms) => {
+    const t1 = Date.now();
+    let s = '';
+    while (Date.now() - t1 < ms) {
+      s = await touchState();
+      if (ok(s)) return s;
+      await page.waitForTimeout(500);
+    }
+    return s;
+  };
+  // Two fingers: the stick (left, low) and a look drag (right, high), moved together.
+  const stick = { x: w * 0.18, y: h * 0.78 };
+  const look = { x: w * 0.75, y: h * 0.3 };
+  await touch('touchStart', [{ ...stick, id: 1 }, { ...look, id: 2 }]);
+  await touch('touchMove', [{ x: stick.x + 45, y: stick.y, id: 1 }, { x: look.x + 30, y: look.y, id: 2 }]);
+  const s1 = await waitTouch((s) => /^on \d+,\d+ [1-9]\d*,/.test(s), 120000);
+  report(`${name}: two fingers → the touch controls show and the stick moves`, /^on \d+,\d+ [1-9]\d*,/.test(s1), `data-touch=${s1}`);
+  await touch('touchEnd', []);
+  // The touch controls' pause button.
+  const m = /^on (\d+),(\d+)/.exec(s1);
+  if (m) await tap(Number(m[1]), Number(m[2]));
+  const m2 = await waitMode(page, ['paused'], 60000);
+  report(`${name}: the pause button → paused`, m2 === 'paused', `mode=${m2} (tapped ${m ? m[1] + ',' + m[2] : 'nothing'})`);
+  // A flick in the pause menu: back to the game.
+  await touch('touchStart', [{ x: w * 0.3, y: h * 0.5, id: 3 }]);
+  await touch('touchMove', [{ x: w * 0.3 + 120, y: h * 0.5, id: 3 }]);
+  await touch('touchMove', [{ x: w * 0.3 + 240, y: h * 0.5, id: 3 }]);
+  await touch('touchEnd', []);
+  const m3 = await waitMode(page, ['play'], 60000);
+  report(`${name}: a flick in the pause menu → the game`, m3 === 'play', `mode=${m3}`);
+  await shot(page, `${outDir}/${name.replace(' ', '_')}.png`);
   report(`${name}: no console errors`, errors.length === 0, errors.slice(0, 5).join(' | '));
   await ctx.close();
 }

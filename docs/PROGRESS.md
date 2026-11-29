@@ -20,8 +20,8 @@ the sync (search it for engine background; don't add to it).
   52in1 Catalogue v1, Languages v1 (`?lang=`, test languages, RTL) and Session Protocol v1,
   `hub:session 1` since 2026-11-29 (52in1's harness passes here, Chrome on lavapipe).
 - **Verified 2026-11-29 (touch play)**: `scripts/check.sh --full` all green (800 tests; each
-  Round x 5 seeds, the Tab x 3, every moment x 5, 30 min of attract); the browser check 13/13
-  on `dist/`; the hub's checker 0 failures, 0 warnings. The `.exe` smokes under Wine.
+  Round x 5 seeds, the Tab x 3, every moment x 5, 30 min of attract); the browser check 23/23
+  on `dist/`, touch play in a game on phones included; the hub's checker 0/0. Wine smokes.
 - **52in1:** on the wall since 2026-11-29, credited to Claude Opus 5.5 at xhigh, nine
   languages; build 2 (touch play, game nights) since 52in1 `6337bdc0`. Next: `--build v3`.
 - **Distribution:** the single-file HTML in `dist/`, rebuilt by every PR that changes the browser
@@ -43,8 +43,8 @@ the sync (search it for engine background; don't add to it).
   Wine, and keeps the engine's file names (`shardfall.exe`, `.log`, `.toml`).
 - The browser check proves boot, attract, the phone flows and no errors only: WebGPU runs on
   SwiftShader at under 0.1 fps, its compositor on lavapipe (Chrome 158 kept no device on
-  SwiftShader's), and screenshots show a blank page. Touch play is proven natively (tests and
-  `front touch=true` captures), not on a real phone. Browser audio starts after the first input.
+  SwiftShader's), and screenshots show a blank page. Touch play is checked in Chrome's phone
+  emulation and natively, not on a real phone. Browser audio starts after the first input.
 - Some data files ignore unknown fields and some references aren't checked: CONTENT_GUIDE,
   "What no check catches". The art checklist's one note: the barracks' back wall is plain.
 - PR #1 had no code review (Codex hit its usage limit).

@@ -95,11 +95,15 @@ pub(crate) struct PlayApp {
     /// What the platform allows (a front end made afresh when a session never comes).
     platform: Platform,
     /// Touch play (`pav_front::touch`): the game's `[touch]` layout, and this frame's touches
-    /// as they came (finger, phase, pixels, seconds), handled in `frame_play`.
+    /// as they came (finger, phase, pixels), handled in `frame_play`.
     touch: Option<pav_front::touch::Touch>,
-    touch_events: Vec<(u64, pav_front::touch::Phase, Vec2, f32)>,
+    touch_events: Vec<(u64, pav_front::touch::Phase, Vec2)>,
     /// Touch play's controls showed last frame (the HUD kept above them).
     touch_shown: bool,
+    /// What `publish_touch` last told the page.
+    published_touch: String,
+    /// Fingers down outside play: where each landed (a tap clicks there when it lifts).
+    tap_from: std::collections::BTreeMap<u64, Vec2>,
 }
 
 /// `MobileMenu` → `mobile_menu`.
@@ -142,6 +146,16 @@ fn publish_mode(name: &str, menu_button: Option<(f32, f32)>) {
     }
     #[cfg(not(target_arch = "wasm32"))]
     let _ = menu_button;
+}
+
+/// Tells the page (and the log) about touch play: whether its controls show, the pause button's
+/// centre (CSS px) and the move stick, as "x,y" in hundredths (the browser checks read them).
+fn publish_touch(state: &str) {
+    log::debug!("touch: {state}");
+    #[cfg(target_arch = "wasm32")]
+    if let Some(body) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.body()) {
+        let _ = body.set_attribute("data-touch", state);
+    }
 }
 
 const NAV_KEYS: &[(KeyCode, Nav)] = &[
@@ -352,6 +366,8 @@ impl PlayApp {
             touch: bindings_touch,
             touch_events: Vec::new(),
             touch_shown: false,
+            published_touch: String::new(),
+            tap_from: Default::default(),
         })
     }
 
@@ -481,18 +497,33 @@ impl App {
                     winit::event::TouchPhase::Ended => Phase::End,
                     winit::event::TouchPhase::Cancelled => Phase::Cancel,
                 };
-                p.touch_events.push((t.id, phase, at, self.started.elapsed().as_secs_f32()));
-                // Outside play a tap is a click where the finger lands (the ☰ button, menus); in
+                p.touch_events.push((t.id, phase, at));
+                log::debug!("touch {} {phase:?} {:.0},{:.0}", t.id, at.x, at.y);
+                // Outside play a tap is a click where the finger landed (the ☰ button, menus),
+                // once it lifts without travelling (a swipe is Back, not a click; how long it
+                // stayed down doesn't matter: a slow frame can hold a quick tap's lift back); in
                 // play the touch controls take it (a click there would be the mouse's attack).
                 let playing = p.fe.game_input() && p.touch.is_some();
-                if !playing {
-                    p.cursor = at;
-                    p.any_anchor = Some(at);
-                    if phase == Phase::Start {
-                        p.mouse_taps.push(0);
-                        p.touch_tapped = true;
-                        log::debug!("touch at {:.0},{:.0}", at.x, at.y);
+                match phase {
+                    Phase::Start => {
+                        p.tap_from.insert(t.id, at);
                     }
+                    Phase::End => {
+                        if let Some(from) = p.tap_from.remove(&t.id) {
+                            let still = (at - from).length()
+                                < 24.0 * self.gfx.as_ref().map(|g| g.window.scale_factor() as f32).unwrap_or(1.0);
+                            if !playing && still {
+                                p.cursor = from;
+                                p.any_anchor = Some(from);
+                                p.mouse_taps.push(0);
+                                p.touch_tapped = true;
+                            }
+                        }
+                    }
+                    Phase::Cancel => {
+                        p.tap_from.remove(&t.id);
+                    }
+                    Phase::Move => {}
                 }
                 #[cfg(target_arch = "wasm32")]
                 {
@@ -817,8 +848,8 @@ impl App {
                 _ => pav_front::touch::TouchContext { full: true, ..Default::default() },
             };
             t.set_context(scr, ctx);
-            for (id, phase, at, time) in p.touch_events.drain(..) {
-                t.event(id, phase, egui::pos2(at.x / ppp, at.y / ppp), time);
+            for (id, phase, at) in p.touch_events.drain(..) {
+                t.event(id, phase, egui::pos2(at.x / ppp, at.y / ppp));
             }
             touch_out = t.take(dt);
             touch_stick = Vec2::new(touch_out.stick.x, touch_out.stick.y);
@@ -1109,6 +1140,20 @@ impl App {
         if menu.is_some() && menu != p.published_menu {
             publish_mode(&p.published, menu.map(|(x, y)| (x as f32, y as f32)));
             p.published_menu = menu;
+        }
+        // Touch play for the page: "on pauseX,pauseY stickX,stickY" (CSS px; hundredths), or "off".
+        let touch_state = match (p.touch_shown, p.touch.as_ref().and_then(|t| t.layout())) {
+            (true, Some(l)) => {
+                let pause =
+                    l.controls.iter().find(|(_, c, _)| *c == pav_front::touch::Control::Pause).map(|(r, _, _)| r.center());
+                let (px, py) = pause.map(|c| ((c.x * css).round() as i32, (c.y * css).round() as i32)).unwrap_or((0, 0));
+                format!("on {px},{py} {:.0},{:.0}", touch_stick.x * 100.0, touch_stick.y * 100.0)
+            }
+            _ => "off".to_string(),
+        };
+        if touch_state != p.published_touch {
+            publish_touch(&touch_state);
+            p.published_touch = touch_state;
         }
         let prims = self.egui_ctx.tessellate(out.shapes, ppp_out);
         let mut textures = out.textures_delta;
