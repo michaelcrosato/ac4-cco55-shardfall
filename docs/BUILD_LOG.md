@@ -71,6 +71,8 @@ build on 52in1.
   page, so a freshly packaged page starts with none).
 
 **Verified**
+- **On a real phone:** the owner played build 2 from 52in1 on their phone (2026-11-29): "the
+  game runs and plays fine with the mobile controls".
 - `scripts/check.sh --full`: all green, 800 tests (each Round x 5 seeds, the Tab x 3, every
   moment x 5, 30 min of attract): pad and keyboard play is what it was.
 - `node scripts/browser_check.mjs dist/…html out/browser`: 23 of 23: desktop; a landscape phone
