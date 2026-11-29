@@ -6,7 +6,8 @@
 #   --scene NAME for the start scene when the address names none, --out PATH). The page carries
 #   the game's line book (`pav lines`) and fonts (assets/fonts) for its languages; --hub FILE,
 #   --session-mode MODE, --model NAME and --effort LEVEL make the AI Hub's page (docs/AI_HUB.md);
-#   --no-lines leaves the line book and fonts out; --icon SVG gives the page its own icon.
+#   --no-lines leaves the line book and fonts out, --lines-game KEY packs a hook game's book (else
+#   Shardfall's); --icon SVG gives the page its own icon.
 # Needs: rustup target add wasm32-unknown-unknown
 #        cargo install wasm-bindgen-cli --version <the wasm-bindgen version in Cargo.lock>
 set -euo pipefail
@@ -14,11 +15,17 @@ caller=$PWD
 cd "$(dirname "$0")/.."
 single=false
 lines=true
+book=()
 pack=()
 while (($#)); do
 	case $1 in
 	--single-file) single=true ;;
 	--no-lines) lines=false ;;
+	--lines-game)
+		(($# > 1)) || { echo "build-web.sh: $1 needs a value" >&2; exit 2; }
+		book=(game="$2")
+		shift
+		;;
 	--title | --description | --theme-color | --icon | --scene | --out | --hub | --session-mode | --model | --effort)
 		(($# > 1)) || { echo "build-web.sh: $1 needs a value" >&2; exit 2; }
 		value=$2
@@ -44,7 +51,7 @@ if $single; then
 	# The line book as the page's game-lines block (AI Hub Languages v1), and the fonts for its
 	# languages; --no-lines packs neither (a game whose text isn't in the line book yet).
 	if $lines; then
-		cargo run -q -p pav_tools --bin pav -- lines out="$bindgen/game-lines.json" >/dev/null
+		cargo run -q -p pav_tools --bin pav -- lines "${book[@]}" out="$bindgen/game-lines.json" >/dev/null
 		pack+=(--lines "$bindgen/game-lines.json" --fonts assets/fonts)
 	fi
 	python3 -I scripts/pack_single_html.py "$bindgen" "${pack[@]}"

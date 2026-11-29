@@ -1,39 +1,68 @@
 #!/usr/bin/env bash
-# Makes Shardfall's package for 52in1 (AI Hub Catalogue v1, docs/AI_HUB.md) and checks it:
+# Makes a game's package for 52in1 (AI Hub Catalogue v1, docs/AI_HUB.md; Assassin's Keg:
+# docs/UPDATE_PLAN.md) and checks it:
 #
-#   scripts/hub-package.sh --model "NAME" [--effort LEVEL] [--build v2]
+#   scripts/hub-package.sh --model "NAME" [--effort LEVEL] [--build v2] [--game shardfall|blacktap]
 #
-# target/hub/package/
-#   games/shardfall.html        the game in one file, with the hub's head (scripts/build-hub.sh);
-#                               --build v2 names it shardfall-v2.html, a new build of the game the
-#                               wall already holds (the checker refuses a slug the wall has)
-#   covers/shardfall/0..2.jpg   the opening view (the plaza) and two moments of play (scripts/hub_covers.py)
-# then runs the hub's checker (catalogue-check.mjs, fetched into .cache) on it. Needs Node 18+
-# and Python Playwright with Chromium (the screenshots run the page with WebGPU on SwiftShader).
+# target/hub/package/ (never committed: the covers are images)
+#   games/<slug>.html        the game in one file, with the hub's head (scripts/build-hub.sh);
+#                            --build v2 names it <slug>-v2.html, a new build of a game the wall
+#                            already holds (the checker refuses a slug the wall has)
+#   covers/<slug>/0..2.jpg   the opening view and two moments of play: Shardfall's from the page in
+#                            a browser (scripts/hub_covers.py), Black Tap's from native captures
+#                            (scripts/hub_covers_native.sh: a browser here can't draw it)
+#   HANDOFF.txt              what the 52in1 side does with it
+# then checks the size (25 MiB at most) and runs the hub's checker (catalogue-check.mjs, fetched
+# from 52in1.com into .cache) on it. Needs Node 18+.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 model=""
 effort=""
 build=""
+game=shardfall
 while (($#)); do
 	case $1 in
 	--model) model=$2; shift ;;
 	--effort) effort=$2; shift ;;
 	--build) build=$2; shift ;;
+	--game) game=$2; shift ;;
 	*) echo "hub-package.sh: unknown option $1" >&2; exit 2 ;;
 	esac
 	shift
 done
 [[ -n $model ]] || { echo "hub-package.sh: --model NAME (the model that wrote this build, as its maker names it)" >&2; exit 2; }
-args=(--model "$model")
+case $game in
+shardfall) slug=shardfall ;;
+blacktap) slug=assassins-keg-black-tap ;;
+*) echo "hub-package.sh: --game shardfall or blacktap" >&2; exit 2 ;;
+esac
+args=(--model "$model" --game "$game")
 [[ -n $effort ]] && args+=(--effort "$effort")
 scripts/build-hub.sh "${args[@]}"
 pkg=target/hub/package
 rm -rf "$pkg"
-mkdir -p "$pkg/games" "$pkg/covers/shardfall"
-page="$pkg/games/shardfall${build:+-$build}.html"
-cp target/hub/pages/shardfall.html "$page"
-python3 -P scripts/hub_covers.py "$page" "$pkg/covers/shardfall"
+mkdir -p "$pkg/games" "$pkg/covers/$slug"
+file="$slug${build:+-$build}.html"
+page="$pkg/games/$file"
+cp "target/hub/pages/$game.html" "$page"
+if [[ $game == shardfall ]]; then
+	python3 -P scripts/hub_covers.py "$page" "$pkg/covers/$slug"
+else
+	scripts/hub_covers_native.sh "$game" "$pkg/covers/$slug"
+fi
+size=$(stat -c %s "$page")
+limit=$((25 * 1024 * 1024))
+echo "page: $page, $size bytes ($((size * 100 / limit))% of the 25 MiB limit)"
+((size <= limit)) || { echo "hub-package.sh: the page is over 25 MiB" >&2; exit 1; }
+cat >"$pkg/HANDOFF.txt" <<EOF
+52in1 package: $file and covers/$slug/0.jpg, 1.jpg, 2.jpg ($size bytes, built $(date -u +%F) from $(git rev-parse --short HEAD)).
+
+On the owner's word, a 52in1 session (in that repository, by its CLAUDE.md):
+  pnpm ingest PATH/games/$file --dry-run, then without --dry-run (the covers come from PATH/covers/$slug)
+  node scripts/translate.mjs --games, and --catalogue ${slug} (Haiku or Sonnet 5.5, medium)
+  pnpm test; a PATCH-NOTES "New games:" line; push to main (deploys 52in1.com).
+A later build: --build v2, and docs/nightly-import.md "A new build of a game on the wall".
+EOF
 mkdir -p .cache
 curl -fsSL -o .cache/catalogue-check.mjs https://52in1.com/lib/hub/catalogue-check.mjs
 node .cache/catalogue-check.mjs "$pkg"

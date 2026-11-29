@@ -114,7 +114,10 @@ DUALSENSE = ("light bar", "adaptive triggers", "haptics", "motion", "touchpad", 
 
 def hub_head(cfg, model, effort):
     """The catalogue's and the session protocol's tags, in the catalogue's order: one page that
-    plays every way the game plays together (the hub picks the online mode each round)."""
+    plays every way the game plays together (the hub picks the online mode each round). A page
+    with "session": 0 in its hub file takes no part in sessions: hub:session 0, no session tags."""
+    if cfg.get("session", 1) == 0:
+        return catalogue_head(cfg, model, effort)
     together = cfg.get("multiplayer", [])
     words = set()
     for entry in together:
@@ -137,8 +140,8 @@ def hub_head(cfg, model, effort):
     for m in moments:
         parts = m.split(" ", 3)
         if len(parts) != 4 or not re.fullmatch(r"[a-z0-9-]{1,24}", parts[0]) or parts[1] not in VERBS \
-                or not parts[2].isdigit() or not 3 <= int(parts[2]) <= 30 or len(parts[3]) > 60:
-            fail(f"hub moment '{m}': ID VERB SECONDS GOAL (id a-z0-9-, a protocol verb, 3-30 s, goal <= 60)")
+                or not parts[2].isdigit() or not 3 <= int(parts[2]) <= 60 or len(parts[3]) > 60:
+            fail(f"hub moment '{m}': ID VERB SECONDS GOAL (id a-z0-9-, a protocol verb, 3-60 s, goal <= 60)")
     extras = cfg.get("dualsense", [])
     for e in extras:
         if e not in DUALSENSE:
@@ -175,6 +178,7 @@ def hub_head(cfg, model, effort):
     if effort:
         lines.append(meta("hub:effort", effort))
     lines += [meta("hub:harness", cfg["harness"]), meta("hub:session", 1)]
+    lines += source_tags(cfg)
     if cfg.get("players"):
         lines.append(meta("hub:players", cfg["players"]))
     if together:
@@ -194,6 +198,50 @@ def hub_head(cfg, model, effort):
         if word in goals:
             lines.append(meta(f"hub:session-goal-{word}", goals[word]))
     lines += [meta("hub:moment", m) for m in moments]
+    return "\n".join(lines) + "\n"
+
+
+def source_tags(cfg):
+    """hub:source and hub:series, for a game based on another work."""
+    meta = lambda name, value: f'<meta name="{name}" content="{html.escape(str(value))}">'  # noqa: E731
+    out = []
+    for key in ("source", "series"):
+        if cfg.get(key):
+            if len(cfg[key]) > 60:
+                fail(f"hub {key} is {len(cfg[key])} characters: at most 60")
+            out.append(meta(f"hub:{key}", cfg[key]))
+    return out
+
+
+def catalogue_head(cfg, model, effort):
+    """The catalogue's tags alone, for a page that takes no part in sessions (hub:session 0)."""
+    tags = cfg["tags"]
+    checks = {"name": cfg["name"], "tagline": cfg["tagline"], "description": cfg["description"], "controls": cfg["controls"],
+              "model": model or "", "harness": cfg["harness"]}
+    for key, value in checks.items():
+        if len(value) > HUB_LIMITS[key]:
+            fail(f"hub {key} is {len(value)} characters: at most {HUB_LIMITS[key]}")
+    if not model:
+        fail("--hub needs --model: the model that wrote this build, as its maker names it")
+    if effort and effort not in EFFORTS:
+        fail(f"--effort {effort}: one of {', '.join(EFFORTS)}")
+    if not 2 <= len(tags) <= 5:
+        fail(f"hub tags: 2 to 5, not {len(tags)}")
+    meta = lambda name, value: f'<meta name="{name}" content="{html.escape(str(value))}">'  # noqa: E731
+    lines = [
+        meta("hub:catalogue", 1),
+        meta("hub:type", cfg["type"]),
+        meta("hub:genre", cfg["genre"]),
+        meta("hub:tags", ", ".join(tags)),
+        meta("hub:controls", cfg["controls"]),
+        meta("hub:model", model),
+    ]
+    if effort:
+        lines.append(meta("hub:effort", effort))
+    lines += [meta("hub:harness", cfg["harness"]), meta("hub:session", 0)]
+    lines += source_tags(cfg)
+    if cfg.get("webgpu"):
+        lines.append(meta("hub:webgpu", cfg["webgpu"]))
     return "\n".join(lines) + "\n"
 
 
@@ -273,6 +321,7 @@ def main():
                 f"<meta name={name}>",
             )
         after_icon += hub_head(cfg, a.model, a.effort)
+    if a.hub and cfg.get("session", 1) != 0:
         client = (ROOT / "web" / "hub" / "session.js").read_text(encoding="utf-8")
         if "</script" in client.lower():
             fail("web/hub/session.js contains </script")

@@ -7,7 +7,7 @@ body = "[AssassinsKegBlackTap-W9] — an original spiritual successor to Assassi
 heading = "Source Information"
 body = """Initial Date: 2026-10-17
 SOURCE: Assassin's Creed IV: Black Flag (Ubisoft Montreal, 2013).
-GAME ENGINE: Pavilion (shardfall @ 0098196, github.com/michaelcrosato/shardfall), Rust, wgpu (WebGPU), rapier3d, egui — vendored and extended.
+GAME ENGINE: Pavilion (shardfall @ 0098196, synced to d199a74 on 2026-11-28, github.com/michaelcrosato/shardfall), Rust, wgpu (WebGPU), rapier3d, egui — vendored and extended.
 Environment: Claude Code in an Anthropic-managed cloud container (Ubuntu 24.04, 4 vCPUs, no GPU: Mesa lavapipe; headless Chromium for browser checks).
 Model and Effort Level: Anthropic Claude Opus 5.5 (claude-opus-5-5), effort xhigh (confirmed from session metadata)."""
 

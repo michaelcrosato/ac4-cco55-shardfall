@@ -1,0 +1,22 @@
+{
+  "_about": "52in1's catalogue tags for Assassin's Keg: Black Tap (AI Hub Catalogue v1; docs/UPDATE_PLAN.md). scripts/pack_single_html.py --hub writes them into the page's <head>; hub:model and hub:effort come from --model and --effort when the package is made (scripts/hub-package.sh --game blacktap). \"session\": 0 until the hub's harness has passed the session layer in a real WebGPU browser (Stage 4).",
+  "name": "Assassin's Keg",
+  "tagline": "Black Tap",
+  "description": "Sail the brig Black Tap, trade broadsides, swim ashore, climb a chapel tower and take a fort from its commodore. A pirate parody played straight, all procedural.",
+  "theme_color": "#0f3b4c",
+  "type": "Game",
+  "genre": "Action",
+  "tags": [
+    "third-person",
+    "stealth",
+    "vehicles",
+    "comedy",
+    "gamepad"
+  ],
+  "controls": "WASD to move or steer; mouse to look; click to attack; right click to aim; F to fire; Space to jump; Shift to run; E to use; M map; Esc to pause; gamepad",
+  "harness": "Claude Code",
+  "webgpu": "required",
+  "source": "Assassin's Creed IV: Black Flag",
+  "series": "Assassin's Creed",
+  "session": 0
+}

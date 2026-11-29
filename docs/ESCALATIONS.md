@@ -21,8 +21,11 @@ whom (the user, or the agent after 15 minutes without a response), and the PR.
     `5e19beb`; GitHub then marks #8 merged.
 - **Default if no answer in 15 minutes:** (b). It lands exactly the history the goal asked for, a
   revert can roll it back, and the agent's push is refused if a branch rule forbids it.
-- **Decided by:** pending the user (asked in chat 2026-11-29). Stage 3 meanwhile builds on #8's
-  branch.
+- **Decided by:** the user. After 15 minutes without an answer the agent tried the default (b) at
+  00:21 UTC. The session's permission system refused the push to `main` (an agent may not move
+  `main` past the PR process on its own), so the call stays the user's: (a), or (b) done by the
+  user.
+- **Meanwhile:** Stage 3 is built on #8's branch and goes up as its own PR once #8 lands.
 - **PR:** #8.
 
 ## 2026-10-27 — Vercel: deploy on merge again?
