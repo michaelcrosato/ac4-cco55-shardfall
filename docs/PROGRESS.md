@@ -11,8 +11,8 @@ the sync (search it for engine background; don't add to it).
   six Rounds, free roam, 26 collectibles, three difficulties, the Drydock), a 10-foot front end
   with attract mode, phones attract-only, a kiosk flag. Every `PLAN.md` §14 box is ticked; the
   evidence, box by box, is BUILD_LOG's "§14 evidence map".
-- **`docs/UPDATE_PLAN.md`, Stages 1–4 done.** Stage 1 is in `main` (#7). PR #8 holds the rest,
-  not yet in `main`. It needs a merge commit, which only the user can do (`docs/ESCALATIONS.md`).
+- **`docs/UPDATE_PLAN.md`, Stages 1–5 done.** Stage 1 is #7; Stages 2–4 are #8, squash-merged
+  on the owner's word (`3f82c89`), so `d199a74` is not an ancestor: the next sync grafts first.
   - Stage 2: the engine synced with shardfall `d199a74`; our old `pav_ui` is `crates/pav_front`.
   - Stage 3: 52in1 Catalogue v1 and Languages v1 (a line book, `?lang=`, test languages, RTL).
   - Stage 4: Session Protocol v1, built and tested natively but shipped as `hub:session 0`
@@ -21,8 +21,8 @@ the sync (search it for engine background; don't add to it).
   seeds, the Tab x 3, every moment x 5, 30 min of attract). The hub's checker reports 0
   failures and 0 warnings on the package. `dist/` is built from that commit; the browser check
   passes 6/10 (Chrome 158, below). The `.exe` smokes under Wine.
-- **52in1:** `scripts/hub-package.sh --game blacktap` makes the package; the wall is the user's
-  step (`docs/HUB_HANDOFF.md`).
+- **52in1:** on the wall since 2026-11-29 (52in1 `287436e4`), credited to Claude Opus 5.5 at
+  xhigh; nine languages. A later build: `docs/HUB_HANDOFF.md` §3–4 with `--build v2`.
 - **Distribution:** the single-file HTML in `dist/`, rebuilt by every PR that changes the browser
   build (`CLAUDE.md`). No Vercel. The `.exe`: `scripts/build-windows.sh`, then
   `scripts/smoke-windows.sh 40` (Wine + lavapipe: title, attract, saves, 0 errors); not committed.
@@ -30,8 +30,8 @@ the sync (search it for engine background; don't add to it).
   `crates/pav_front`; engine changes: `ENGINE_UPSTREAM.md`; content: `docs/CONTENT_GUIDE.md`.
 
 ## Next
-- **The user's:** land PR #8 (`docs/HUB_HANDOFF.md` §1); optionally run the hub's harness on a
-  GPU machine to turn sessions on (§2); then Stage 5, the wall (§3–4).
+- **The user's:** optionally run the hub's harness on a GPU machine to turn sessions on
+  (`docs/HUB_HANDOFF.md` §2), then ship that as a new build on the wall.
 - **Also the user's:** play the `.exe` on real Windows; send the engine changes upstream
   (`ENGINE_UPSTREAM.md`); anything past `PLAN.md` §17.2's scope guards. More content:
   `docs/CONTENT_GUIDE.md`, `scripts/check.sh` (`--full` after Round changes), then `dist/`.

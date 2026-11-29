@@ -6,6 +6,31 @@ compactions: after any restart read §14, then the top of this file, then `git l
 
 ---
 
+## 2026-11-29 — Stages 2–4 in `main` (squashed); Black Tap on the 52in1 wall (Stage 5)
+
+**Done**
+- **PR #8 squash-merged** as `3f82c89`, on the owner's word ("squash it"): the repository allows
+  only squash merges. `main`'s tree is #8's head exactly, but shardfall's `d199a74` is not an
+  ancestor of `main`; the next engine sync grafts first (`ENGINE_UPSTREAM.md`, checked:
+  `git replace --graft 3f82c89 e8754b8 d199a74` makes `d199a74` the merge base with upstream).
+  The goal's "each stage its own PR, Stage 2 with a merge commit" was not met; the owner chose
+  the squash (`docs/ESCALATIONS.md`).
+- **Stage 5, on the owner's `/goal`** ("send it to 52in1 ... as Claude Opus 5.5 xhigh built"),
+  in `michaelcrosato/52in1` by its `CLAUDE.md` and `docs/HUB_HANDOFF.md` §3–4:
+  - the package of 2026-11-29 (`hub-package.sh --model "Claude Opus 5.5" --effort xhigh`, built
+    from `035fd6a`, the code `main` now holds): `pnpm ingest` brought in
+    `games/assassins-keg-black-tap.html` (19.3 MB) and its three covers;
+  - the wall credits it to Claude Opus 5.5, effort xhigh, Claude Code (`data/games.json` after
+    `scripts/scan.mjs`);
+  - `translate.mjs --games` (667 lines) and `--catalogue assassins-keg-black-tap` into the first
+    nine languages with Sonnet 5.5 at medium: $5.22 in all, no line left in English;
+  - `pnpm test` on Node 24 (the version its builds use): 1222 pass, 0 fail (on this container's
+    Node 22 one test fails only for the Node version);
+  - a PATCH-NOTES "New games:" line; pushed to 52in1's `main` as `287436e4`, which deploys
+    52in1.com.
+
+---
+
 ## 2026-11-29 — Stage 4: 52in1 sessions (parallel Rounds and eight moments), behind a flag
 
 **Built** (`docs/UPDATE_PLAN.md` §6, Stage 4; AI Hub Session Protocol v1)
