@@ -334,62 +334,44 @@ pub fn end_boarding(g: &mut BlackTap, sim: &mut Sim) {
     g.body = Body::Helm;
 }
 
-/// The plunder overlay's tiles for its stage.
+/// How many choices the plunder overlay offers at its stage (two, then the four upgrades).
+pub fn plunder_choices(stage: u8) -> usize {
+    if stage == 0 { 2 } else { 4 }
+}
+
+/// The plunder overlay's tiles for its stage (in the language in use: for display only).
 pub fn plunder_tiles(stage: u8) -> (String, String, Vec<Tile>) {
+    let tile =
+        |name: String, desc: String, cost: String, icon: &str| Tile { name, desc, cost, icon: icon.into(), disabled: false };
     if stage == 0 {
         (
-            "PLUNDER".into(),
-            "The Restraint's hold is yours".into(),
+            pav_core::t!("plunder.title"),
+            pav_core::t!("plunder.subtitle"),
             vec![
-                Tile {
-                    name: "Repair the hull".into(),
-                    desc: "Patch the Black Tap to full".into(),
-                    cost: "".into(),
-                    icon: "repair".into(),
-                    disabled: false,
-                },
-                Tile {
-                    name: "Take the cargo".into(),
-                    desc: "Timber, iron and 300 reales".into(),
-                    cost: "".into(),
-                    icon: "cargo".into(),
-                    disabled: false,
-                },
+                tile(pav_core::t!("plunder.repair"), pav_core::t!("plunder.repair.desc"), String::new(), "repair"),
+                tile(pav_core::t!("plunder.cargo"), pav_core::t!("plunder.cargo.desc"), String::new(), "cargo"),
             ],
         )
     } else {
+        let free = pav_core::t!("shipwright.free");
         (
-            "SHIPWRIGHT".into(),
-            "Choose one upgrade".into(),
+            pav_core::t!("shipwright.title"),
+            pav_core::t!("shipwright.subtitle"),
             vec![
-                Tile {
-                    name: "Reinforced Hull".into(),
-                    desc: "+300 hull".into(),
-                    cost: "free".into(),
-                    icon: "hull".into(),
-                    disabled: false,
-                },
-                Tile {
-                    name: "Heavy Shot".into(),
-                    desc: "+35% cannon damage".into(),
-                    cost: "free".into(),
-                    icon: "shot".into(),
-                    disabled: false,
-                },
-                Tile {
-                    name: "Swift Rigging".into(),
-                    desc: "+12% speed".into(),
-                    cost: "free".into(),
-                    icon: "sail".into(),
-                    disabled: false,
-                },
-                Tile {
-                    name: "More Kegs".into(),
-                    desc: "+3 powder kegs".into(),
-                    cost: "free".into(),
-                    icon: "keg".into(),
-                    disabled: false,
-                },
+                tile(
+                    pav_core::t!("shipwright.reinforced_hull"),
+                    pav_core::t!("shipwright.reinforced_hull.desc"),
+                    free.clone(),
+                    "hull",
+                ),
+                tile(pav_core::t!("shipwright.heavy_shot"), pav_core::t!("shipwright.heavy_shot.desc"), free.clone(), "shot"),
+                tile(
+                    pav_core::t!("shipwright.swift_rigging"),
+                    pav_core::t!("shipwright.swift_rigging.desc"),
+                    free.clone(),
+                    "sail",
+                ),
+                tile(pav_core::t!("shipwright.more_kegs"), pav_core::t!("shipwright.more_kegs.desc"), free, "keg"),
             ],
         )
     }
@@ -467,7 +449,7 @@ pub fn pre(
             }
             BoardPhase::Plunder => {
                 out.insert(pid, InputFrame::default());
-                let n = plunder_tiles(bd.stage).2.len();
+                let n = plunder_choices(bd.stage);
                 let f = g.cam.forward();
                 let r = Vec2::new(-f.y, f.x);
                 let x = input.move_dir.dot(r);

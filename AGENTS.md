@@ -2,18 +2,19 @@
 
 ## This repository
 This repository is a game, **Assassin's Keg: Black Tap** (`README.md`), on the Pavilion engine
-vendored from shardfall @ `0098196` and extended. The rules below are the engine's and apply
+vendored from shardfall @ `0098196`, synced to `d199a74`, and extended. The rules below are the engine's and apply
 here; read their Shardfall workflow this way:
 - The game is `crates/blacktap` (data in `games/blacktap/`), the reusable kit `crates/pav_kit`
   and `crates/pav_front`. Adding content: `docs/CONTENT_GUIDE.md`. Scope and settled decisions:
   `PLAN.md` §17 (its §14 Definition of Done is complete).
 - Journal: a dated entry at the top of `docs/BUILD_LOG.md`, not `docs/HISTORY.md` (shardfall's,
-  frozen at the vendoring). List every engine change in `ENGINE_UPSTREAM.md`.
+  frozen at the last sync, `d199a74`). List every engine change in `ENGINE_UPSTREAM.md`.
 - The gate is `scripts/check.sh` (`--full` adds each Round x 5 seeds, the whole Tab x 3 and 30
   min of attract). The browser build is `scripts/build-game.sh` into `dist/`, checked with
   `node scripts/browser_check.mjs dist/<file>.html out/browser`.
 - Scenes: `blacktap` (the title; the app's default), `blacktap/round/N[@step]`,
-  `blacktap/freeroam`, `blacktap/drydock`. Game commands answer by name through `gcmd`
+  `blacktap/freeroam`, `blacktap/drydock`, and 52in1's `blacktap/session/N` and
+  `blacktap/moment/ID` (`docs/AI_HUB.md`, "Games on the hook"). Game commands answer by name through `gcmd`
   (`pav ship`, `pav mission`, `pav level_check` ...).
 
 Making a new game on the engine? Read `docs/MAKE_A_GAME.md`: the "Key rules" below apply to
@@ -27,7 +28,8 @@ read them when your work touches the design. `docs/REFERENCE.md` holds the full 
 tool family with examples, the controls and what each test suite covers: open the section you
 need. The journal and past decisions are in `docs/HISTORY.md`, newest first: search it, don't
 read it whole. For a standalone Linux source handoff, `START_HERE.md` covers setup and headless
-CLI examples.
+CLI examples. Words players read are lines (`t!`, `game/lines.toml`): `docs/LANGUAGES.md`. The
+AI Hub's rounds, the hub pages and the package: `docs/AI_HUB.md`.
 
 ## How the doctrine applies here
 Adopted 2026-10-09, partway through development. Code from before then isn't rewritten to fit;
@@ -120,8 +122,10 @@ Crates (the full map, module by module: `docs/REFERENCE.md`, "Code map"):
 - `pav_audio`: synthesized sound: cpal output, offline .wav rendering.
 - `pav_tools`: the agent layer: the tool registry, the `pav` CLI and REPL, the MCP server, the
   live bridge client, and the motion and asset importers.
-- `pav_app`: the game (`shardfall` binary): window, input, sim thread, live bridge server, egui
-  UI, touch; native and wasm32.
+- `pav_ui`: Shardfall's egui UI (HUD, inventory, passive tree, touch controls), drawn by the
+  window and, headless, by the tools (`ui`, captures).
+- `pav_app`: the game (`shardfall` binary): window, input, sim thread, live bridge server, the
+  pavilion's egui UI; native and wasm32.
 
 Data: `anim/` (moves and motion clips), `rooms/` (room files, embedded in the exe and hot-reloaded;
 `_template.toml` documents every field), `game/` (Shardfall's data), `assets/` (props, materials,
@@ -216,8 +220,8 @@ Tools: `scenes load step status entities npcs params set camera capture bench gp
 spawn despawn teleport rewind snapshot_save snapshot_load record_save replay rooms room goto
 room_reset room_check room_reload stream signal filmstrip camera_bench course feel audio_capture`;
 looks `look`; teaching `guide`; games on the hook `play`; Shardfall `game hero monster autoplay skills game_reload
-loot_roll give inventory game_cmd tree tree_map genome bestiary boss turntable animsheet level
-levelmap go goto_feature see campaign theme_swatch`; animation `clips clip_import mocap
+loot_roll give inventory game_cmd ui tree tree_map genome bestiary boss turntable animsheet level
+levelmap go goto_feature see campaign theme_swatch lines`; animation `clips clip_import mocap
 anim_reload anim_edit anim_preview`; objects `assets asset_edit asset_preview asset_spawn
 asset_import studio_status`; creatures `creature_catalog creature_edit creature_preview
 creature_status`.
@@ -244,10 +248,12 @@ hot-reloads room files. New *mechanics* are Rust (character.rs / sim.rs behaviou
 fields); keep rooms as data wherever possible.
 
 ### Scenes
-`world` (pavilion + rooms + streaming wilderness), `world/<room>` (start in a room),
-`<room key>` (that room alone, no terrain), `test`, `empty`, and Shardfall's `town` (the game
-starts here by default; the saved hero is loaded into any game scene), `arena`, `lab` (the
-Menagerie of creatures) and `level/<n>` (depth n: 1-12 designed, then the endless Depths).
+`world` (pavilion + rooms + streaming wilderness; the game opens on its plaza, where Shardfall
+and the engine's tools are stations: `pav_core::plaza`), `world/<room>` (start in a room),
+`<room key>` (that room alone, no terrain), `test`, `empty`, and Shardfall's `town` (Emberwatch,
+through the plaza's rift; the saved hero is loaded into any game scene), `arena`, `lab` (the
+Menagerie of creatures), `level/<n>` (depth n: 1-12 designed, then the endless Depths) and
+`moment/<id>` (52in1's short moments: `docs/AI_HUB.md`).
 Games built on the hook (`pav_core::games::GAMES`) are scenes by their key: `starter` today.
 Code scenes live in `scenes.rs` (Shardfall places in `arpg/scene.rs`).
 

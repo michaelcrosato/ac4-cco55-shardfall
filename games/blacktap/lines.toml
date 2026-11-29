@@ -1,0 +1,314 @@
+# The words players read in Assassin's Keg: Black Tap, by id (AI Hub Languages v1,
+# docs/LANGUAGES.md). The game's line book is this file, plus lines made from the other data
+# files (dialog, missions, credits...: crates/blacktap/src/lines.rs), plus the UI kit's own
+# lines (crates/pav_front/lines.toml). The web page carries the whole book as its game-lines
+# block; `pav lines game=blacktap out=FILE` writes it.
+#
+# - Ids: lowercase words joined by dots, saying where the line is used. Keep an id once the game
+#   is published: translations are filed under it. The kit's ids start with "front.".
+# - Whole sentences with {blanks}: never glue a sentence from pieces. {count} picks a plural form.
+# - [notes]: who speaks a line, to whom, where it shows. [max]: the width of a tight line.
+# - Developer text that shows in the game goes under ids starting with "dev.".
+
+language = "en"
+names = [
+    "Assassin's Keg", "Black Tap", "Old Bung", "Pip Carrow", "Ballast", "Captain Cask",
+    "Commodore Drye", "Captain Sobers", "Mother Molasses", "Isla Templanza", "Hook Key",
+    "Gull Rock", "Fort Abstinence", "Abstinence Head", "TS Restraint", "Temperance Navy",
+    "Last Call",
+]
+brief = """
+Assassin's Keg: Black Tap is a pirate action game, a parody of the great pirate open-sea games played completely straight. The player sails the brig Black Tap across a small Caribbean sea of three islands, trades broadsides with the Temperance Navy, swims ashore, climbs chapel towers, sneaks past guards and takes a fort from its commodore. It is told in six Rounds (missions), each a chapter of one evening's adventure.
+
+The joke is that the pirates are brewers and smugglers of grog, and their enemy is a navy of teetotallers: the Temperance Navy, its ships named after virtues (TS Restraint), its fort Fort Abstinence, its commanders Commodore Drye and Captain Sobers. Keep that wordplay where your language allows it; otherwise translate the meaning and keep the names. The tone is family-friendly: puns and dry jokes, no blood, alcohol only ever as a running joke, never shown as harmful or glamorous.
+
+The crew: Old Bung, the gruff old bosun; Pip Carrow, the young, eager lookout; Ballast, the ship's taciturn heavy; Captain Cask, the player character's captain; Mother Molasses, a smuggler who runs the tavern. Most lines are their short barks and briefings to the player; address the player with the familiar "you".
+
+Menus and settings belong to a console-style front end played with a controller on a TV: keep labels short (see [max]), and use the usual words your language's games use for Continue, New Game, Settings and so on.
+"""
+
+[lines]
+# The HUD: the objective panel, markers over ships and people, the ship's and the tools' panels.
+"hud.round_complete" = "Round complete"
+"hud.timber" = "Timber"
+"hud.flotsam" = "Flotsam"
+"hud.courier" = "The courier"
+"hud.ship.gunboat" = "Gunboat {n}"
+"hud.ship.convoy" = "Temperance convoy"
+"hud.ship.escort" = "Convoy escort"
+"hud.battery.west" = "West Battery"
+"hud.battery.north" = "North Battery"
+"hud.battery.mortar" = "Mortar Tower"
+"hud.tool.nightcap" = "Nightcap Dart"
+"hud.tool.grog" = "Grog Dart"
+"hud.tool.smoke" = "Smoke Keg"
+"hud.tool.bung_line" = "Bung Line"
+"hud.tool.nightcap.desc" = "Puts a target to sleep for a minute. Silent."
+"hud.tool.grog.desc" = "The target staggers and swings at his friends, then dozes off."
+"hud.tool.smoke.desc" = "A cloud that blinds everyone inside for six seconds."
+"hud.tool.bung_line.desc" = "Pulls a target to you, or off a ledge."
+"hud.tool.count" = "×{count}"
+
+# Prompts along the bottom: what the button drawn before them does here.
+"prompt.board" = "Board"
+"prompt.leave_helm" = "Leave the helm"
+"prompt.brace" = "Brace!"
+"prompt.swivel" = "Swivel gun"
+"prompt.survey" = "Survey"
+"prompt.leap" = "Leap of Spirits"
+"prompt.flag" = "Raise the Tap flag"
+"prompt.contract" = "Mother Molasses: take the contract"
+"prompt.tunnel" = "Take the smugglers' tunnel"
+"prompt.stocks" = "Free Mother Molasses"
+"prompt.key" = "Take the cellar key"
+"prompt.pickpocket" = "Pickpocket"
+"prompt.poster" = "Tear down the poster"
+"prompt.helm" = "Take the helm"
+
+# Teaching: one big prompt for the action being taught, until the player does it once.
+"teach.sails" = "Raise the sails"
+"teach.steer" = "Steer"
+"teach.spyglass" = "Spyglass (hold), fire to tag"
+"teach.broadside" = "Fire the guns you look at"
+"teach.brace" = "Brace when gunports glow"
+"teach.counter" = "Counter on the glint"
+"teach.leave_helm" = "Hold to leave the helm"
+"teach.climb" = "Free-run + jump: climb"
+"teach.gull" = "Gull Sight"
+"teach.assassinate" = "Assassinate"
+"teach.whistle" = "Whistle"
+
+# Toasts (short messages at the side) and banners (big, across the screen).
+"toast.flotsam" = "Flotsam: +2 timber, +1 iron"
+"toast.battery_silenced" = "{battery} silenced"
+"toast.tagged" = "Tagged: {ship}"
+"toast.upgrade" = "Upgrade: {upgrade}"
+"toast.full_pour" = "Full Pour: {objective}"
+"toast.survey" = { one = "Survey complete: {count} place revealed", other = "Survey complete: {count} places revealed" }
+"banner.spilled" = "SPILLED"
+"banner.spilled.sub" = "Back to the last checkpoint"
+# 52in1 sessions (session.toml): a moment's clock and outcome, and the standing on the hub's
+# scoreboard.
+"hud.moment.time" = "{seconds} s left"
+"moment.cleared" = "CLEARED"
+"moment.failed" = "FAILED"
+"session.progress" = "Round {round}: objective {step} of {steps}"
+"session.finished" = "Round complete"
+
+# On land: the town, the fort and what the player finds.
+"stealth.alarm" = "The bells! The fort is roused."
+"stealth.contract" = "Contract: the tax collector walks Dryport"
+"stealth.contract_done" = "Contract complete: 500 reales"
+"stealth.no_darts" = "No darts left"
+"stealth.no_smoke" = "No Smoke Kegs left"
+"stealth.found.sheet" = "Shanty Sheet: a new song for the crew"
+"stealth.found.bottle" = "Message in a Bottle"
+"stealth.found.chest" = "Treasure Chest: 250 reales"
+"stealth.found.keg_tap" = "Keg Tap: a Tap Blade token"
+"stealth.found.other" = "Found something"
+
+# After the boarding: the plunder, then the shipwright's upgrades (big tiles).
+"plunder.title" = "PLUNDER"
+"plunder.subtitle" = "The Restraint's hold is yours"
+"plunder.repair" = "Repair the hull"
+"plunder.repair.desc" = "Patch the Black Tap to full"
+"plunder.cargo" = "Take the cargo"
+"plunder.cargo.desc" = "Timber, iron and 300 reales"
+"shipwright.title" = "SHIPWRIGHT"
+"shipwright.subtitle" = "Choose one upgrade"
+"shipwright.free" = "free"
+"shipwright.reinforced_hull" = "Reinforced Hull"
+"shipwright.reinforced_hull.desc" = "+300 hull"
+"shipwright.heavy_shot" = "Heavy Shot"
+"shipwright.heavy_shot.desc" = "+35% cannon damage"
+"shipwright.swift_rigging" = "Swift Rigging"
+"shipwright.swift_rigging.desc" = "+12% speed"
+"shipwright.more_kegs" = "More Kegs"
+"shipwright.more_kegs.desc" = "+3 powder kegs"
+
+# The results screen after the last Round.
+"results.title" = "TAB I — THE DRY RUN"
+"results.time" = "Time"
+"results.reales" = "Reales"
+"results.collectibles" = "Collectibles"
+"results.of" = "{count} / {total}"
+"results.assassinations" = "Assassinations"
+"results.ships_sunk" = "Ships sunk"
+"results.detected" = "Times detected"
+"results.continue" = "Continue"
+"results.continue.desc" = "Free roam the isles"
+"results.replay" = "Replay a Round"
+"results.replay.desc" = "Chase a Full Pour"
+"results.title_screen" = "Title"
+"results.title_screen.desc" = "Back to the title"
+
+# The Drydock: the training level, a station per system (its stations' names, lessons and
+# pads are lines made from drydock.toml).
+"drydock.banner" = "THE DRYDOCK"
+"drydock.banner.sub" = "A banner, as each Round opens"
+"drydock.hud.slowmo" = "Slow motion"
+"drydock.hud.on" = "on"
+"drydock.ship.target" = "Target {n}"
+"drydock.battery.gun_rock" = "Gun Rock battery"
+"drydock.sample.results" = "TAB I — THE DRY RUN (SAMPLE)"
+"drydock.sample.wheel" = "A sample of the tool wheel"
+"drydock.from.north" = "north"
+"drydock.from.north_east" = "north-east"
+"drydock.from.east" = "east"
+"drydock.from.south_east" = "south-east"
+"drydock.from.south" = "south"
+"drydock.from.south_west" = "south-west"
+"drydock.from.west" = "west"
+"drydock.from.north_west" = "north-west"
+"drydock.toast.wind_veers" = "The wind veers 90: now from the {from}"
+"drydock.toast.wind_backs" = "The wind backs 90: now from the {from}"
+"drydock.toast.patched" = "Patched up: nobody dies in the Drydock"
+"drydock.toast.prize" = "Prize taken: a fresh hulk is on her way"
+"drydock.toast.gun_rock_silenced" = "Gun Rock silenced: sail through the ring for fresh targets"
+"drydock.toast.aboard" = "Aboard: hold Interact at the wheel to take the helm"
+"drydock.toast.home" = "The Black Tap is back at the pier"
+"drydock.toast.refit" = "Refitted: hull, sails, kegs and timber"
+"drydock.toast.flotsam" = "Fresh flotsam down the lane"
+"drydock.toast.targets" = "Fresh targets on the range"
+"drydock.toast.duel_busy" = "The schooner is still out there"
+"drydock.toast.duel" = "The TS Teetotal answers the challenge"
+"drydock.toast.mortar_off" = "The mortar stands down"
+"drydock.toast.mortar_on" = "Mortar armed: steer out of the red rings"
+"drydock.toast.hulk" = "A fresh hulk to board"
+"drydock.toast.slowmo_on" = "Slow motion on"
+"drydock.toast.slowmo_off" = "Slow motion off"
+"drydock.toast.survey_reset" = "The perches can be surveyed again"
+"drydock.toast.spar" = "Spar! Counter on the glint"
+"drydock.toast.stand_down" = "The dummies stand down"
+"drydock.toast.slow_tells_on" = "Slow-motion tells on"
+"drydock.toast.slow_tells_off" = "Slow-motion tells off"
+"drydock.toast.crowd" = "A fresh crowd"
+"drydock.toast.dummies" = "Fresh dummies"
+"drydock.toast.restock" = "Tools restocked"
+"drydock.toast.wake" = "The dummies are awake"
+"drydock.toast.cones_hidden" = "Vision cones hidden"
+"drydock.toast.cones_shown" = "Vision cones shown"
+"drydock.toast.guards" = "Fresh guards in the yard"
+"drydock.toast.heat" = "Heat {level}"
+"drydock.toast.posters" = "The posters are back up"
+"drydock.toast.song" = "Now playing: {song}"
+"drydock.toast.ambience_solo" = "Ambience: {layer} alone"
+"drydock.toast.ambience_mix" = "Ambience: the game's mix"
+"drydock.toast.sound" = "Sound {n}/{total}: {cue}"
+"drydock.toast.weather" = "Weather: {preset}"
+"drydock.toast.squall" = "Squall: a gale and waterspouts in the lane"
+"drydock.toast.rumble" = "Rumble: {kind}"
+
+# Developer text (the HUD line without the front end, `--dev`): not translated.
+"dev.hud.round" = "Round {round} — {objective}"
+
+[notes]
+"hud.round_complete" = "The objective panel once a Round's last objective is done."
+"hud.timber" = "The ship's stock of timber (for repairs), next to its count."
+"hud.flotsam" = "The marker over floating crates of flotsam to collect."
+"hud.courier" = "The marker over the courier, a target who carries a key."
+"hud.ship.gunboat" = "The name over an enemy gunboat: {n} is its number (1 or 2)."
+"hud.ship.convoy" = "The name over a merchant ship of the Temperance Navy's convoy."
+"hud.ship.escort" = "The name over the gunboat escorting the convoy."
+"hud.battery.west" = "A battery of guns on the fort's walls: the name over it, and {battery} in toast.battery_silenced."
+"hud.battery.north" = "A battery of guns on the fort's walls: the name over it, and {battery} in toast.battery_silenced."
+"hud.battery.mortar" = "The fort's mortar tower: the name over it, and {battery} in toast.battery_silenced."
+"hud.tool.nightcap" = "A tool: a sleeping dart. On the HUD and in the tool wheel. Short."
+"hud.tool.grog" = "A tool: a dart that makes the target drunk and brawl. Short."
+"hud.tool.smoke" = "A tool: a small keg that bursts into smoke. Short."
+"hud.tool.bung_line" = "A tool: a rope dart that pulls a target (a bung is a barrel's stopper). Short."
+"hud.tool.nightcap.desc" = "The tool wheel: what the Nightcap Dart does."
+"hud.tool.grog.desc" = "The tool wheel: what the Grog Dart does."
+"hud.tool.smoke.desc" = "The tool wheel: what the Smoke Keg does."
+"hud.tool.bung_line.desc" = "The tool wheel: what the Bung Line does."
+"hud.tool.count" = "How many of a tool are left, on its tile in the tool wheel: \"×3\"."
+"prompt.board" = "Jump across to board the disabled enemy ship."
+"prompt.leave_helm" = "Hold the button to let go of the ship's wheel and walk the deck."
+"prompt.brace" = "Brace for the enemy's broadside (less damage)."
+"prompt.swivel" = "Fire the small swivel gun at the ship alongside."
+"prompt.survey" = "At a lookout high up: look around to reveal the area on the map."
+"prompt.leap" = "Jump from a lookout into a haystack or the sea far below (the game's leap of faith)."
+"prompt.flag" = "At the fort's flagpole: raise the pirates' flag (the Tap flag)."
+"prompt.contract" = "At the tavern: take a job from Mother Molasses, a smuggler."
+"prompt.tunnel" = "A secret tunnel into the fort."
+"prompt.stocks" = "Mother Molasses is locked in the stocks; set her free."
+"prompt.key" = "Take the key to the fort's cellar from the courier."
+"prompt.pickpocket" = "Steal from someone from behind, unseen."
+"prompt.poster" = "Tear down a WANTED poster of the player."
+"prompt.helm" = "Take the ship's wheel."
+"teach.sails" = "Push the stick forward to let out more sail."
+"teach.spyglass" = "Hold the button to look through the spyglass; fire to tag (mark) a ship."
+"teach.broadside" = "The cannons fire on the side of the ship the camera looks at."
+"teach.brace" = "The enemy's gunports glow just before they fire."
+"teach.counter" = "In a fight: counter-attack when the enemy's weapon glints."
+"teach.climb" = "Hold free-run and jump at a wall to climb it."
+"teach.gull" = "A special sense that shows enemies and targets through walls (the game's eagle vision, here a seagull's)."
+"teach.whistle" = "Whistle to lure a guard."
+"toast.flotsam" = "Collected floating crates: what the ship gains."
+"toast.battery_silenced" = "A fort's battery is destroyed: {battery} is its name (hud.battery.*)."
+"toast.tagged" = "A ship is marked through the spyglass: {ship} is its name."
+"toast.upgrade" = "The ship gets an upgrade: {upgrade} is its name (shipwright.*)."
+"toast.full_pour" = "An optional objective is done (a Full Pour is doing all of them): {objective} is the objective."
+"toast.survey" = "From a lookout: {count} hidden places now show on the map."
+"banner.spilled" = "The player failed (the ship sank or the player was caught): like a spilled drink. In capitals."
+"banner.spilled.sub" = "Under SPILLED: the game goes back to the last checkpoint."
+"hud.moment.time" = "A 52in1 moment (a short challenge from a Round): the seconds left, over its time bar."
+"moment.cleared" = "A 52in1 moment's banner: the player did what it asked in time. In capitals."
+"moment.failed" = "A 52in1 moment's banner: the time ran out, or the player sank, fell or was seen. In capitals."
+"session.progress" = "A 52in1 session's scoreboard: how far this player is in the Round they race through."
+"session.finished" = "A 52in1 session's scoreboard: this player has finished the Round."
+"stealth.alarm" = "The fort's alarm bells ring."
+"stealth.contract" = "The tavern's job: a tax collector to deal with, walking the town (Dryport, a place)."
+"stealth.contract_done" = "The job is done: the reward (reales are coins)."
+"stealth.found.sheet" = "A collectible: a sheet of music for a sea shanty, which the crew then sings."
+"stealth.found.bottle" = "A collectible: a message in a bottle."
+"stealth.found.chest" = "A collectible: a treasure chest with coins (reales)."
+"stealth.found.keg_tap" = "A collectible: a keg tap, a token for the Tap Blade (the hidden blade)."
+"plunder.title" = "Over big tiles after winning a boarding: the loot. In capitals."
+"plunder.subtitle" = "The Restraint is the enemy ship just boarded."
+"shipwright.title" = "Over big tiles: the ship's carpenter offers upgrades. In capitals."
+"shipwright.free" = "An upgrade's price: it costs nothing."
+"results.title" = "The results screen's title: Tab I (the first part of the game) is called The Dry Run. In capitals."
+"results.of" = "The results' collectibles: {count} found of {total}."
+"results.continue" = "A choice on the results screen: keep sailing the islands freely."
+"results.replay" = "A choice on the results screen: play a Round (a mission) again."
+"results.replay.desc" = "Under Replay a Round: try to complete every optional objective (a Full Pour)."
+"results.title_screen" = "A choice on the results screen: back to the title screen."
+"drydock.banner" = "A sample banner the Drydock (the training level) shows on request. In capitals."
+"drydock.hud.on" = "Next to Slow motion on the HUD: it is switched on."
+"drydock.ship.target" = "The name over a practice target ship: {n} is its number."
+"drydock.battery.gun_rock" = "The name over the practice battery on Gun Rock (a place)."
+"drydock.sample.results" = "A sample of the results screen's title, shown in the training level."
+"drydock.from.north" = "The wind's direction, as {from} in drydock.toast.wind_veers and wind_backs: \"now from the north\"."
+"drydock.toast.wind_veers" = "The wind turns 90 degrees clockwise. {from} is a compass direction (drydock.from.*)."
+"drydock.toast.wind_backs" = "The wind turns 90 degrees anticlockwise. {from} is a compass direction (drydock.from.*)."
+"drydock.toast.heat" = "The heat (how wanted the player is) is now {level}, a number from 0 to 4."
+"drydock.toast.song" = "The jukebox plays a song: {song} is its name (kept as written)."
+"drydock.toast.ambience_solo" = "The jukebox plays one layer of the background sounds alone: {layer} is its name (kept as written)."
+"drydock.toast.sound" = "The jukebox plays sound {n} of {total}: {cue} is its name in the sound bank (kept as written)."
+"drydock.toast.weather" = "The weather pads: {preset} is the weather's name (kept as written)."
+"drydock.toast.rumble" = "The rumble pads: {kind} is the rumble's name (kept as written)."
+
+[max]
+"hud.timber" = 12
+"hud.tool.nightcap" = 16
+"hud.tool.grog" = 16
+"hud.tool.smoke" = 16
+"hud.tool.bung_line" = 16
+"plunder.repair" = 18
+"plunder.cargo" = 18
+"shipwright.free" = 8
+"shipwright.reinforced_hull" = 18
+"shipwright.heavy_shot" = 18
+"shipwright.swift_rigging" = 18
+"shipwright.more_kegs" = 18
+"results.time" = 16
+"results.reales" = 16
+"results.collectibles" = 16
+"results.assassinations" = 16
+"results.ships_sunk" = 16
+"results.detected" = 16
+"results.continue" = 16
+"results.replay" = 16
+"results.title_screen" = 16
+"drydock.hud.on" = 6

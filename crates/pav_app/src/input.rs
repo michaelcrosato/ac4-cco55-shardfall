@@ -8,14 +8,7 @@ use pav_core::input::buttons;
 use winit::event::{ElementState, MouseButton};
 use winit::keyboard::KeyCode;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Device {
-    #[default]
-    KeyboardMouse,
-    Gamepad,
-    /// A phone or tablet (touch.rs).
-    Touch,
-}
+pub use pav_ui::Device;
 
 /// Game-action bindings (defaults; rooms may override in the future).
 pub struct KeyBinds {
@@ -161,90 +154,88 @@ impl Bindings {
     }
 }
 
-/// Shardfall's controls.
-pub fn game_guide(device: Device) -> &'static [(&'static str, &'static str)] {
-    match device {
-        Device::KeyboardMouse => &[
-            ("Move", "W A S D"),
-            ("Aim", "mouse"),
-            ("Skills", "LMB · RMB · Q · E · R · F (hold to repeat)"),
-            ("Dodge roll", "Space (cancels any attack)"),
-            ("Potion", "1"),
-            ("Attack in place", "hold Shift"),
-            ("Use (trade, portal, way down, chests)", "G"),
-            ("Inventory · passives · character · skills · map", "I · P · C · K · M"),
-            ("Town portal", "T"),
-            ("Pick up", "walk over it, or click its name"),
-            ("Camera", "middle-drag rotate · wheel zoom"),
-            ("Rewind", "hold Backspace"),
-            ("Menu / tuning", "Esc / F1"),
-        ],
-        Device::Gamepad => &[
-            ("Move / aim", "left stick / right stick"),
-            ("Skills", "X · Y · B · RB · LB · RT"),
-            ("Dodge roll", "A"),
-            ("Potion", "D-pad up"),
-            ("Use (trade, portal, way down, chests)", "D-pad right"),
-            ("Map", "D-pad left"),
-            ("Inventory, character, skills, passives", "D-pad down, then LB / RB"),
-            ("In menus", "stick: cursor · A click · X right-click · hold Y: shift · right stick scroll · B close"),
-            ("Menu", "Start"),
-        ],
-        Device::Touch => &[
-            ("Move", "put a thumb down anywhere and drag"),
-            ("Attack", "automatic: the nearest foe in reach"),
-            ("Skills", "tap: at the nearest foe · drag: aim, let go to cast · hold: keep casting"),
-            ("Dodge roll · potion", "the big button · the flask"),
-            ("Use (trade, portal, way down, chests)", "the button that appears"),
-            ("Bag, hero, skills, passives", "the bag (top right)"),
-            ("Messages and the minimap", "swipe them away"),
-            ("Close a window", "tap the game outside it"),
-        ],
-    }
+/// Shardfall's touch controls, in the language in use: what each does, and the gesture or
+/// on-screen control for it (game lines `controls.*`). Keys and pads: `game_rows`.
+pub fn touch_guide() -> Vec<(String, String)> {
+    let rows: &[(&str, &str)] = &[
+        ("controls.move", "controls.touch.move"),
+        ("controls.attack", "controls.touch.attack"),
+        ("controls.skills", "controls.touch.skills"),
+        ("controls.dodge_potion", "controls.touch.dodge_potion"),
+        ("controls.use", "controls.touch.use"),
+        ("controls.touch_panels", "controls.touch.panels"),
+        ("controls.swipe", "controls.touch.swipe"),
+        ("controls.close", "controls.touch.close"),
+    ];
+    rows.iter().map(|(what, how)| (pav_core::t!(what), pav_core::t!(how))).collect()
 }
 
-/// Human-readable control guide per device.
-pub fn guide(device: Device) -> &'static [(&'static str, &'static str)] {
-    match device {
-        Device::KeyboardMouse => &[
-            ("Move", "W A S D"),
-            ("Jump", "Space (hold = higher)"),
-            ("Crouch", "C / Ctrl (hold)"),
-            ("Crawl", "Z (toggle)"),
-            ("Throw bomb", "F or left click (at the cursor)"),
-            ("Walk slowly", "Shift (instant model)"),
-            ("Climb ladder", "walk into it"),
-            ("Grab a ledge", "jump at it, keep pushing toward it"),
-            ("Swim", "Space up · C down"),
-            ("Dodge roll", "C while running (committed model)"),
-            ("Camera", "right-drag rotate · wheel zoom · 1–8 presets"),
-            ("Vehicles", "E get in / out"),
-            ("Rewind", "hold Backspace"),
-            ("Rooms", "F2 any room · F4 leave · F5 reset"),
-            ("Menu / tuning", "Esc / F1"),
-        ],
-        Device::Gamepad => &[
-            ("Move", "left stick"),
-            ("Aim", "right stick"),
-            ("Jump", "A (hold = higher)"),
-            ("Crouch", "B (hold)"),
-            ("Crawl", "Y (toggle)"),
-            ("Throw bomb", "X or right trigger"),
-            ("Walk slowly", "left trigger (instant model)"),
-            ("Grab a ledge", "jump at it, keep pushing toward it"),
-            ("Swim", "A up · B down"),
-            ("Dodge roll", "B while running (committed model)"),
-            ("Camera", "LB / RB rotate · D-pad zoom"),
-            ("Vehicles", "D-pad right: get in / out"),
-            ("Rewind", "hold Back/View"),
-            ("Menu", "Start"),
-        ],
-        Device::Touch => &[
-            ("Move", "put a thumb down anywhere and drag"),
-            ("Jump · bomb · crouch · use", "the buttons in the corner"),
-            ("Menu", "top right"),
-        ],
+/// Shardfall's controls on a keyboard and mouse or a controller, one action to a row: what to
+/// press (drawn as glyphs) and what it does. The pause menu's Controls page and the guide panel
+/// show these; they read `pav_ui::controls`, as the input does.
+pub fn game_rows(device: Device) -> Vec<(Vec<pav_ui::glyph::Glyph>, String)> {
+    let g = |a: &str| pav_ui::controls::glyphs(a, device);
+    let all = |acts: &[&str]| acts.iter().flat_map(|a| pav_ui::controls::glyphs(a, device)).collect::<Vec<_>>();
+    let t = |id: &str| pav_core::t!(id);
+    let mut rows = vec![
+        (g("move"), t("controls.move")),
+        (g("aim"), t("controls.aim")),
+        (all(&["skill1", "skill2", "skill3", "skill4", "skill5", "skill6"]), t("controls.skills")),
+        (g("dodge"), t("controls.dodge")),
+        (g("potion"), t("controls.potion")),
+        (g("use"), t("controls.use")),
+        (g("map"), t("controls.map")),
+        (g("attack_in_place"), t("controls.attack_in_place")),
+    ];
+    if device == Device::Gamepad {
+        rows.extend([
+            (g("inventory"), t("controls.pad_panels")),
+            (g("menu"), t("controls.menu")),
+            (g("navigate"), t("controls.menu_move")),
+            (g("confirm"), t("controls.menu_take")),
+            (g("more"), t("controls.menu_more")),
+            (g("back"), t("controls.menu_back")),
+            (g("tabs"), t("controls.menu_tabs")),
+        ]);
+    } else {
+        rows.extend([
+            (all(&["inventory", "tree", "character", "skills"]), t("controls.panels")),
+            (g("town"), t("controls.town_portal")),
+            (g("menu"), t("controls.menu")),
+        ]);
     }
+    rows
+}
+
+/// The pavilion's controls (its rooms, the plaza), as `game_rows`: the engine tour's words stay
+/// English (its signs and guides are the engine's demo).
+pub fn room_rows(device: Device) -> Vec<(Vec<pav_ui::glyph::Glyph>, String)> {
+    let g = |a: &str| pav_ui::controls::glyphs(a, device);
+    let mut rows: Vec<(Vec<pav_ui::glyph::Glyph>, String)> = [
+        ("move", "Move"),
+        ("jump", "Jump (hold for higher)"),
+        ("crouch", "Crouch"),
+        ("crawl", "Crawl"),
+        ("bomb", "Throw a bomb"),
+        ("interact", "Use: a plaza station, a vehicle"),
+        ("rewind", "Rewind (hold)"),
+    ]
+    .iter()
+    .map(|(a, what)| (g(a), what.to_string()))
+    .collect();
+    if device == Device::Gamepad {
+        rows.push((
+            vec![pav_ui::glyph::Glyph::Pad(PadButton::L1), pav_ui::glyph::Glyph::Pad(PadButton::R1)],
+            "Turn the camera".into(),
+        ));
+        rows.push((g("menu"), pav_core::t!("controls.menu")));
+    } else {
+        rows.push((vec![pav_ui::glyph::Glyph::Mouse(pav_ui::glyph::MouseButton::Wheel)], "Zoom the camera".into()));
+        rows.push((g("tuning"), "Tuning panel".into()));
+        rows.push((g("rooms"), "Go to any room".into()));
+        rows.push((g("menu"), pav_core::t!("controls.menu")));
+    }
+    rows
 }
 
 #[derive(Default)]
@@ -254,18 +245,49 @@ pub struct Pad {
     pub held: u32,
     pub rotate: f32,
     pub zoom: f32,
+    /// Options: the pause menu.
     pub start_pressed: bool,
-    /// D-pad left (the game's map).
+    /// D-pad left, or the touchpad's press: the game's map.
     pub map_pressed: bool,
     /// Buttons pressed since the last poll (menus read these as taps).
-    pub taps: Vec<gilrs::Button>,
-    /// A (south) and X (west) held: the menu cursor's left and right mouse buttons.
-    pub a_held: bool,
-    pub x_held: bool,
-    /// Y (north) held: Shift for the menu cursor (take a whole path in the passive tree).
-    pub y_held: bool,
+    pub taps: Vec<PadButton>,
+    /// Cross and Square held: the menus' left and right clicks. Triangle: Shift (take a whole
+    /// path in the passive tree).
+    pub cross_held: bool,
+    pub square_held: bool,
+    pub triangle_held: bool,
     pub back_held: bool,
+    /// L2 and R2 as far as they are pulled, 0 to 1 (analog on every pad that has them).
+    pub l2: f32,
+    pub r2: f32,
     pub any_activity: bool,
+}
+
+pub use pav_ui::glyph::Pad as PadButton;
+
+/// gilrs's name for a button, as the standard mapping's (and the prompts') `Pad`. The PS
+/// button (gilrs's Mode, the standard mapping's 16) is 52in1's: it maps to nothing.
+fn pad_button(b: gilrs::Button) -> Option<PadButton> {
+    use gilrs::Button as B;
+    Some(match b {
+        B::South => PadButton::Cross,
+        B::East => PadButton::Circle,
+        B::West => PadButton::Square,
+        B::North => PadButton::Triangle,
+        B::LeftTrigger => PadButton::L1,
+        B::RightTrigger => PadButton::R1,
+        B::LeftTrigger2 => PadButton::L2,
+        B::RightTrigger2 => PadButton::R2,
+        B::Select => PadButton::Create,
+        B::Start => PadButton::Options,
+        B::LeftThumb => PadButton::L3,
+        B::RightThumb => PadButton::R3,
+        B::DPadUp => PadButton::Up,
+        B::DPadDown => PadButton::Down,
+        B::DPadLeft => PadButton::Left,
+        B::DPadRight => PadButton::Right,
+        _ => return None,
+    })
 }
 
 pub struct Input {
@@ -276,6 +298,10 @@ pub struct Input {
     pub gilrs: Option<gilrs::Gilrs>,
     /// A scripted gamepad (`--pad-script FILE`): tests and agents drive controller flows.
     pub pad_script: Option<PadScript>,
+    /// The other controllers this frame (`ExtraPad`), and the ones local players hold
+    /// (`crate::couch` sets it: the player's own pad is the first one not among them).
+    pub extra_pads: Vec<ExtraPad>,
+    pub couch_pads: Vec<usize>,
     pub pad: Pad,
     pub last_device: Device,
     prev_held: u32,
@@ -288,53 +314,120 @@ pub struct Input {
 }
 
 /// A pad's raw state for one frame.
-struct PadState {
-    left: Vec2,
-    right: Vec2,
-    held: Vec<gilrs::Button>,
-    lt2: bool,
-    rt2: bool,
+#[derive(Clone, Debug, Default)]
+pub struct PadState {
+    pub left: Vec2,
+    pub right: Vec2,
+    pub held: Vec<PadButton>,
+    pub l2: f32,
+    pub r2: f32,
+}
+
+/// Another controller than the player's own: a local player's in same-screen co-op
+/// (`crate::couch`), or one waiting to join. Sticks with their dead zones.
+#[derive(Clone, Debug, Default)]
+pub struct ExtraPad {
+    /// gilrs's id for it (stable while it stays connected).
+    pub id: usize,
+    pub state: PadState,
+    /// Buttons pressed since the last poll.
+    pub taps: Vec<PadButton>,
+}
+
+/// One connected pad's state (gilrs).
+fn read_state(gp: &gilrs::Gamepad) -> PadState {
+    use gilrs::{Axis, Button as B};
+    const ALL: [B; 16] = [
+        B::South,
+        B::East,
+        B::North,
+        B::West,
+        B::LeftTrigger,
+        B::RightTrigger,
+        B::Select,
+        B::Start,
+        B::DPadUp,
+        B::DPadDown,
+        B::DPadLeft,
+        B::DPadRight,
+        B::LeftThumb,
+        B::RightThumb,
+        B::LeftTrigger2,
+        B::RightTrigger2,
+    ];
+    let value = |b: B| gp.button_data(b).map(|d| d.value()).unwrap_or(0.0);
+    let (l2, r2) = (value(B::LeftTrigger2), value(B::RightTrigger2));
+    PadState {
+        left: Vec2::new(gp.value(Axis::LeftStickX), gp.value(Axis::LeftStickY)),
+        right: Vec2::new(gp.value(Axis::RightStickX), gp.value(Axis::RightStickY)),
+        held: ALL
+            .into_iter()
+            .filter(|b| match b {
+                // The triggers count as held once pulled past a third.
+                B::LeftTrigger2 => l2 > TRIGGER,
+                B::RightTrigger2 => r2 > TRIGGER,
+                b => gp.is_pressed(*b),
+            })
+            .filter_map(pad_button)
+            .collect(),
+        l2,
+        r2,
+    }
 }
 
 /// One line of a pad script: hold this for so many frames.
 #[derive(Clone, Debug, Default)]
 pub struct PadStep {
     pub frames: u32,
+    /// Which controller: 1 the player's own, 2-4 more (local players in same-screen co-op).
+    pub pad: u8,
     pub left: Vec2,
     pub right: Vec2,
-    pub hold: Vec<gilrs::Button>,
-    pub tap: Vec<gilrs::Button>,
+    pub hold: Vec<PadButton>,
+    pub tap: Vec<PadButton>,
 }
 
 /// A scripted gamepad, one step per line:
-/// `<frames> [left=x,y] [right=x,y] [hold=South,North] [tap=DPadDown]` (`#` comments).
-/// Buttons are gilrs names: South (A), East (B), West (X), North (Y), LeftTrigger (LB),
-/// RightTrigger (RB), Start, Select, DPadUp/Down/Left/Right.
+/// `<frames> [pad=N] [left=x,y] [right=x,y] [hold=Cross,Triangle] [tap=Down]` (`#` comments).
+/// `pad=2` to `pad=4` drive more controllers (they stay connected, as last set, for the rest
+/// of the script); without it a step is the player's own pad.
+/// Buttons by the DualSense's names (Cross, Circle, Square, Triangle, L1, R1, L2, R2, Create,
+/// Options, L3, R3, Up, Down, Left, Right, Touchpad) or the older gilrs ones (South or A, East
+/// or B, West or X, North or Y, LeftTrigger or LB, RightTrigger or RB, Start, Select,
+/// DPadUp/Down/Left/Right).
 #[derive(Clone, Debug, Default)]
 pub struct PadScript {
     pub steps: Vec<PadStep>,
     at: usize,
     frame: u32,
+    /// The other controllers' states (by pad number), and their presses this frame.
+    others: std::collections::BTreeMap<u8, PadState>,
+    taps: Vec<(u8, Vec<PadButton>)>,
 }
 
 impl PadScript {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn parse(text: &str) -> Result<PadScript, String> {
-        let button = |n: &str| -> Result<gilrs::Button, String> {
-            use gilrs::Button as B;
+        let button = |n: &str| -> Result<PadButton, String> {
+            use PadButton as P;
             Ok(match n {
-                "South" | "A" => B::South,
-                "East" | "B" => B::East,
-                "West" | "X" => B::West,
-                "North" | "Y" => B::North,
-                "LeftTrigger" | "LB" => B::LeftTrigger,
-                "RightTrigger" | "RB" => B::RightTrigger,
-                "Start" => B::Start,
-                "Select" => B::Select,
-                "DPadUp" => B::DPadUp,
-                "DPadDown" => B::DPadDown,
-                "DPadLeft" => B::DPadLeft,
-                "DPadRight" => B::DPadRight,
+                "Cross" | "South" | "A" => P::Cross,
+                "Circle" | "East" | "B" => P::Circle,
+                "Square" | "West" | "X" => P::Square,
+                "Triangle" | "North" | "Y" => P::Triangle,
+                "L1" | "LeftTrigger" | "LB" => P::L1,
+                "R1" | "RightTrigger" | "RB" => P::R1,
+                "L2" | "LT" => P::L2,
+                "R2" | "RT" => P::R2,
+                "Options" | "Start" => P::Options,
+                "Create" | "Select" => P::Create,
+                "L3" => P::L3,
+                "R3" => P::R3,
+                "Up" | "DPadUp" => P::Up,
+                "Down" | "DPadDown" => P::Down,
+                "Left" | "DPadLeft" => P::Left,
+                "Right" | "DPadRight" => P::Right,
+                "Touchpad" => P::Touchpad,
                 o => return Err(format!("unknown button '{o}'")),
             })
         };
@@ -350,10 +443,13 @@ impl PadScript {
             }
             let mut words = line.split_whitespace();
             let frames = words.next().and_then(|w| w.parse().ok()).ok_or(format!("line {}: starts with a frame count", n + 1))?;
-            let mut st = PadStep { frames, ..Default::default() };
+            let mut st = PadStep { frames, pad: 1, ..Default::default() };
             for w in words {
                 let (k, v) = w.split_once('=').ok_or(format!("line {}: '{w}'", n + 1))?;
                 match k {
+                    "pad" => {
+                        st.pad = v.parse().ok().filter(|n| (1..=4).contains(n)).ok_or(format!("line {}: pad is 1 to 4", n + 1))?
+                    }
                     "left" => st.left = vec(v)?,
                     "right" => st.right = vec(v)?,
                     "hold" => st.hold = v.split(',').map(button).collect::<Result<_, _>>()?,
@@ -363,7 +459,7 @@ impl PadScript {
             }
             steps.push(st);
         }
-        Ok(PadScript { steps, at: 0, frame: 0 })
+        Ok(PadScript { steps, ..Default::default() })
     }
 
     /// This frame's step (and whether it's the step's first frame); None when done.
@@ -378,6 +474,18 @@ impl PadScript {
         Some((st, first))
     }
 }
+
+/// What the page reads of a controller that gilrs doesn't (the browser build; empty natively).
+#[derive(Clone, Debug, Default)]
+pub struct PadExtra {
+    /// The DualSense's touchpad was pressed (standard mapping's button 17).
+    pub touchpad_pressed: bool,
+    /// A swipe across the touchpad: -1 left, 1 right (52in1's DualSense touches).
+    pub swipe: i32,
+}
+
+/// A trigger counts as held past this much of its travel.
+const TRIGGER: f32 = 0.35;
 
 fn deadzone(v: Vec2, dz: f32) -> Vec2 {
     let l = v.length();
@@ -405,6 +513,8 @@ impl Input {
             mouse_active: false,
             gilrs,
             pad_script: None,
+            extra_pads: Vec::new(),
+            couch_pads: Vec::new(),
             pad: Pad::default(),
             last_device: Device::KeyboardMouse,
             prev_held: 0,
@@ -447,110 +557,115 @@ impl Input {
         self.mouse.clear();
     }
 
-    /// Reads gamepad events and state (first connected pad).
-    pub fn poll_gamepad(&mut self) {
-        use gilrs::{Axis, Button};
+    /// Reads gamepad events and state (the first connected pad). `extra` is what the page reads
+    /// that gilrs doesn't: the DualSense's touchpad press (button 17).
+    pub fn poll_gamepad(&mut self, extra: &PadExtra) {
         let mut activity = false;
         let mut taps = Vec::new();
         // One pad state from the first connected pad, or from the pad script while it runs.
         let mut state: Option<PadState> = None;
+        self.extra_pads.clear();
         if let Some(g) = &mut self.gilrs {
+            // Presses and pushes by pad: the player's own pad drives them and the menus; the
+            // others are local players' (same-screen co-op), or waiting to join.
+            let mut pad_taps: std::collections::BTreeMap<usize, Vec<PadButton>> = Default::default();
+            let mut moved = std::collections::BTreeSet::new();
             while let Some(ev) = g.next_event() {
+                let pid = usize::from(ev.id);
                 match ev.event {
                     gilrs::EventType::ButtonPressed(b, _) => {
-                        taps.push(b);
-                        activity = true;
+                        if let Some(p) = pad_button(b) {
+                            pad_taps.entry(pid).or_default().push(p);
+                        }
                     }
-                    gilrs::EventType::AxisChanged(_, v, _) if v.abs() > 0.4 => activity = true,
+                    gilrs::EventType::AxisChanged(_, v, _) if v.abs() > 0.4 => {
+                        moved.insert(pid);
+                    }
                     gilrs::EventType::Connected => log::info!("gamepad connected"),
                     gilrs::EventType::Disconnected => log::info!("gamepad disconnected"),
                     _ => {}
                 }
             }
-            if let Some((_, gp)) = g.gamepads().next() {
-                const ALL: [Button; 15] = [
-                    Button::South,
-                    Button::East,
-                    Button::North,
-                    Button::West,
-                    Button::LeftTrigger,
-                    Button::RightTrigger,
-                    Button::Select,
-                    Button::Start,
-                    Button::DPadUp,
-                    Button::DPadDown,
-                    Button::DPadLeft,
-                    Button::DPadRight,
-                    Button::LeftThumb,
-                    Button::RightThumb,
-                    Button::Mode,
-                ];
-                let trig = |b: Button| gp.button_data(b).map(|d| d.value()).unwrap_or(0.0) > 0.35;
-                state = Some(PadState {
-                    left: Vec2::new(gp.value(Axis::LeftStickX), gp.value(Axis::LeftStickY)),
-                    right: Vec2::new(gp.value(Axis::RightStickX), gp.value(Axis::RightStickY)),
-                    held: ALL.into_iter().filter(|b| gp.is_pressed(*b)).collect(),
-                    lt2: trig(Button::LeftTrigger2),
-                    rt2: trig(Button::RightTrigger2),
-                });
+            let primary = g.gamepads().map(|(id, _)| usize::from(id)).find(|id| !self.couch_pads.contains(id));
+            for (id, gp) in g.gamepads() {
+                let pid = usize::from(id);
+                let mine = pad_taps.remove(&pid).unwrap_or_default();
+                if Some(pid) == primary {
+                    activity |= !mine.is_empty() || moved.contains(&pid);
+                    taps.extend(mine);
+                    state = Some(read_state(&gp));
+                } else {
+                    let mut st = read_state(&gp);
+                    st.left = deadzone(st.left, 0.15);
+                    st.right = deadzone(st.right, 0.2);
+                    self.extra_pads.push(ExtraPad { id: pid, state: st, taps: mine });
+                }
             }
+        }
+        if extra.touchpad_pressed {
+            taps.push(PadButton::Touchpad);
+            activity = true;
         }
         if let Some(script) = &mut self.pad_script {
             if let Some((st, first)) = script.next() {
-                if first {
-                    taps.extend(st.tap.iter().copied());
+                // An idle step is an idle pad: only a press, a held button or a pushed stick of
+                // the player's own pad makes it the device in use (a mouse can be in use meanwhile).
+                activity |= st.pad <= 1
+                    && (!st.hold.is_empty() || st.left != Vec2::ZERO || st.right != Vec2::ZERO || (first && !st.tap.is_empty()));
+                let trig = |b| if st.hold.contains(&b) { 1.0 } else { 0.0 };
+                let (l2, r2) = (trig(PadButton::L2), trig(PadButton::R2));
+                let pad = PadState { left: st.left, right: st.right, held: st.hold.clone(), l2, r2 };
+                if st.pad <= 1 {
+                    if first {
+                        taps.extend(st.tap.iter().copied());
+                    }
+                    state = Some(pad);
+                } else {
+                    // Another controller: it keeps this state until its next step.
+                    script.others.insert(st.pad, pad);
+                    if first {
+                        script.taps.push((st.pad, st.tap.clone()));
+                    }
+                    state = Some(PadState::default());
                 }
-                activity = true;
-                state = Some(PadState { left: st.left, right: st.right, held: st.hold.clone(), lt2: false, rt2: false });
+            }
+            let taps_now = std::mem::take(&mut script.taps);
+            for (n, st) in &script.others {
+                let taps: Vec<PadButton> = taps_now.iter().filter(|(k, _)| k == n).flat_map(|(_, t)| t.clone()).collect();
+                self.extra_pads.push(ExtraPad { id: 1000 + *n as usize, state: st.clone(), taps });
             }
         }
-        let start = taps.contains(&Button::Start);
-        let map = taps.contains(&Button::DPadLeft);
+        // Create and Options held together open 52in1's bar: that pair means nothing here.
+        let hub_pair =
+            state.as_ref().is_some_and(|st| st.held.contains(&PadButton::Create) && st.held.contains(&PadButton::Options));
+        if hub_pair {
+            taps.retain(|b| !matches!(b, PadButton::Options | PadButton::Create));
+        }
+        let start = taps.contains(&PadButton::Options);
+        let map = taps.iter().any(|b| matches!(b, PadButton::Left | PadButton::Touchpad));
         let mut pad = Pad { start_pressed: start, map_pressed: map, taps, any_activity: activity, ..Default::default() };
         if let Some(st) = state {
-            let is = |b: Button| st.held.contains(&b);
-            pad.left = deadzone(st.left, 0.18);
-            pad.right = deadzone(st.right, 0.25);
+            let is = |b: PadButton| st.held.contains(&b);
+            // About 0.15 of the stick's travel is dead (the hub's and every console's habit).
+            pad.left = deadzone(st.left, 0.15);
+            pad.right = deadzone(st.right, 0.2);
+            let table = if self.game { pav_ui::controls::GAME_PAD } else { pav_ui::controls::ROOM_PAD };
             let mut held = 0;
-            let layout: &[(Button, u32)] = if self.game {
-                &[
-                    (Button::West, buttons::PRIMARY),
-                    (Button::North, buttons::SECONDARY),
-                    (Button::East, buttons::SKILL3),
-                    (Button::RightTrigger, buttons::SKILL4),
-                    (Button::LeftTrigger, buttons::SKILL5),
-                    (Button::South, buttons::DODGE),
-                    (Button::DPadUp, buttons::POTION),
-                    (Button::DPadRight, buttons::INTERACT),
-                ]
-            } else {
-                &[
-                    (Button::South, buttons::JUMP),
-                    (Button::East, buttons::CROUCH),
-                    (Button::North, buttons::CRAWL),
-                    (Button::West, buttons::USE),
-                    (Button::DPadRight, buttons::INTERACT),
-                ]
-            };
-            for (btn, action) in layout {
+            for (btn, action) in table {
                 if is(*btn) {
                     held |= action;
                 }
             }
-            if st.rt2 {
-                held |= if self.game { buttons::SKILL6 } else { buttons::USE };
-            }
-            if st.lt2 {
-                held |= buttons::FOCUS;
-            }
             pad.held = held;
-            pad.rotate = if self.game { 0.0 } else { (is(Button::RightTrigger) as i32 - is(Button::LeftTrigger) as i32) as f32 };
+            pad.l2 = st.l2;
+            pad.r2 = st.r2;
+            pad.rotate = if self.game { 0.0 } else { (is(PadButton::R1) as i32 - is(PadButton::L1) as i32) as f32 };
             // In the game the D-pad is potion / use / map / panels, not zoom.
-            pad.zoom = if self.game { 0.0 } else { (is(Button::DPadDown) as i32 - is(Button::DPadUp) as i32) as f32 };
-            pad.a_held = is(Button::South);
-            pad.x_held = is(Button::West);
-            pad.y_held = is(Button::North);
-            pad.back_held = is(Button::Select);
+            pad.zoom = if self.game { 0.0 } else { (is(PadButton::Down) as i32 - is(PadButton::Up) as i32) as f32 };
+            pad.cross_held = is(PadButton::Cross);
+            pad.square_held = is(PadButton::Square);
+            pad.triangle_held = is(PadButton::Triangle);
+            pad.back_held = is(PadButton::Create) && !hub_pair;
             if pad.left.length() > 0.3 || pad.right.length() > 0.3 || held != 0 {
                 pad.any_activity = true;
             }
@@ -629,8 +744,12 @@ mod pad_script_tests {
         assert_eq!(p.steps.len(), 3);
         let frames: Vec<(PadStep, bool)> = std::iter::from_fn(|| p.next()).collect();
         assert_eq!(frames.len(), 6);
-        assert!(frames[2].1 && frames[2].0.tap == vec![gilrs::Button::DPadDown]);
-        assert_eq!(frames[3].0.hold, vec![gilrs::Button::South, gilrs::Button::North]);
+        assert!(frames[2].1 && frames[2].0.tap == vec![PadButton::Down]);
+        assert_eq!(frames[3].0.hold, vec![PadButton::Cross, PadButton::Triangle]);
+        let named = PadScript::parse("1 hold=Cross,R2 tap=Options\n2 pad=2 tap=Cross\n").unwrap();
+        assert_eq!(named.steps[0].hold, vec![PadButton::Cross, PadButton::R2]);
+        assert_eq!((named.steps[0].pad, named.steps[1].pad), (1, 2));
+        assert!(PadScript::parse("1 pad=7").is_err());
         assert_eq!(frames[5].0.left, Vec2::new(0.5, -1.0));
         assert!(PadScript::parse("x tap=A").is_err());
         assert!(PadScript::parse("1 tap=Q").is_err());

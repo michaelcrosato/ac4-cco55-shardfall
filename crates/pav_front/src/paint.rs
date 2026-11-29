@@ -86,17 +86,65 @@ pub fn text_shadowed(p: &Painter, pos: Pos2, align: Align2, s: &str, font: FontI
     rect
 }
 
-/// Wrapped text with its top-left at `pos`, at most `width` wide; returns its rect.
+/// Wrapped text with its top-left at `pos`, at most `width` wide; returns its rect. In a
+/// right-to-left language the rows are right-aligned, and the block sits at the right of its
+/// `width` (on a mirrored screen the mirror puts it there).
 pub fn text_wrapped(p: &Painter, pos: Pos2, width: f32, s: &str, font: FontId, color: Color32) -> Rect {
-    let galley = p.layout(s.to_string(), font, color, width);
-    let rect = Rect::from_min_size(pos, galley.size());
-    p.galley(pos, galley, color);
+    let galley = layout_wrapped(p, s, font, color, width);
+    let mut top_left = pos;
+    if crate::rtl::on() && !crate::rtl::mirroring() {
+        top_left.x = pos.x + (width - galley.size().x).max(0.0);
+    }
+    let rect = Rect::from_min_size(top_left, galley.size());
+    p.galley(galley_pos(&galley, top_left), galley, color);
     rect
 }
 
 /// The height of `s` wrapped at `width`.
 pub fn wrapped_height(p: &Painter, s: &str, font: FontId, width: f32) -> f32 {
-    p.layout(s.to_string(), font, Color32::WHITE, width).size().y
+    layout_wrapped(p, s, font, Color32::WHITE, width).size().y
+}
+
+/// `s` wrapped at `width` (`Painter::layout`). egui wraps a right-to-left run from its visual
+/// left, which would put a paragraph's last words on its first row: in a right-to-left language
+/// the kit breaks the lines itself, each then shaped on its own, right-aligned.
+pub fn layout_wrapped(p: &Painter, s: &str, font: FontId, color: Color32, width: f32) -> std::sync::Arc<egui::Galley> {
+    if !crate::rtl::on() {
+        return p.layout(s.to_string(), font, color, width);
+    }
+    let rows = rtl_rows(p, s, &font, width, width);
+    let mut job = egui::text::LayoutJob::simple(rows.join("\n"), font, color, f32::INFINITY);
+    job.halign = egui::Align::RIGHT;
+    p.layout_job(job)
+}
+
+/// Where to paint a galley so its box's top-left is at `top_left` (a right-aligned galley's
+/// rows end at its position).
+pub fn galley_pos(galley: &egui::Galley, top_left: Pos2) -> Pos2 {
+    if galley.job.halign == egui::Align::LEFT { top_left } else { top_left - vec2(galley.rect.min.x, 0.0) }
+}
+
+/// Right-to-left text broken into rows at spaces, in reading order: the first row at most
+/// `first` wide, the others `width`.
+pub fn rtl_rows(p: &Painter, s: &str, font: &FontId, first: f32, width: f32) -> Vec<String> {
+    let mut rows = Vec::new();
+    for para in s.split('\n') {
+        let mut row = String::new();
+        for word in para.split(' ') {
+            let fits = |r: &str, n: usize| text_size(p, r, font.clone()).x <= if n == 0 { first } else { width };
+            if row.is_empty() {
+                row.push_str(word);
+            } else if fits(&format!("{row} {word}"), rows.len()) {
+                row.push(' ');
+                row.push_str(word);
+            } else {
+                rows.push(std::mem::take(&mut row));
+                row.push_str(word);
+            }
+        }
+        rows.push(row);
+    }
+    rows
 }
 
 /// Text with extra space between letters (small caps-like headings).
@@ -110,6 +158,8 @@ pub fn text_spaced(
     spacing: f32,
     outline: Option<(Color32, f32)>,
 ) -> Rect {
+    // Spaced-out letters would tear joined (Arabic) script apart.
+    let spacing = if crate::rtl::on() { 0.0 } else { spacing };
     let mut job = egui::text::LayoutJob::default();
     job.append(s, 0.0, egui::TextFormat { font_id: font, color, extra_letter_spacing: spacing, ..Default::default() });
     let galley = p.layout_job(job);
@@ -525,10 +575,12 @@ pub fn arc_band(p: &Painter, c: Pos2, r: f32, width: f32, a0: f32, a1: f32, colo
     p.add(PathShape::line(arc_points(c, r, a0, a1, n), PathStroke::new(width, color)));
 }
 
-/// A tick (✓).
+/// A tick (✓), the same way round on a mirrored screen.
 pub fn tick(p: &Painter, c: Pos2, s: f32, color: Color32) {
-    let pts = vec![c + vec2(-0.42, 0.02) * s, c + vec2(-0.12, 0.32) * s, c + vec2(0.45, -0.36) * s];
-    p.add(PathShape::line(pts, PathStroke::new(s * 0.16, color)));
+    crate::rtl::unmirrored(p, c.x, || {
+        let pts = vec![c + vec2(-0.42, 0.02) * s, c + vec2(-0.12, 0.32) * s, c + vec2(0.45, -0.36) * s];
+        p.add(PathShape::line(pts, PathStroke::new(s * 0.16, color)));
+    })
 }
 
 /// A cross (✕) as two strokes.
@@ -572,8 +624,12 @@ pub fn hamburger(p: &Painter, rect: Rect, color: Color32) {
     }
 }
 
-/// A speaker icon (sound on/off).
+/// A speaker icon (sound on/off), the same way round on a mirrored screen.
 pub fn speaker(p: &Painter, c: Pos2, s: f32, color: Color32, on: bool) {
+    crate::rtl::unmirrored(p, c.x, || speaker_shapes(p, c, s, color, on))
+}
+
+fn speaker_shapes(p: &Painter, c: Pos2, s: f32, color: Color32, on: bool) {
     let body = vec![
         c + vec2(-0.42, -0.14) * s,
         c + vec2(-0.2, -0.14) * s,
@@ -596,8 +652,12 @@ pub fn speaker(p: &Painter, c: Pos2, s: f32, color: Color32, on: bool) {
 // ---------------------------------------------------------------- emblem and logo
 
 /// The keg-tap emblem: a banded keg with a brass tap and a drop of rum, crossed blades
-/// behind. `h` is the overall height.
+/// behind. `h` is the overall height. An emblem: the same way round on a mirrored screen.
 pub fn keg_tap(p: &Painter, c: Pos2, h: f32, theme: &Theme) {
+    crate::rtl::unmirrored(p, c.x, || keg_tap_shapes(p, c, h, theme))
+}
+
+fn keg_tap_shapes(p: &Painter, c: Pos2, h: f32, theme: &Theme) {
     let s = h;
     let ink = theme.ink;
     // Crossed blades behind the keg.

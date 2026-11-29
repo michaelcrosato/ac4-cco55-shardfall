@@ -4,7 +4,9 @@
 //! - `blacktap/title`: the title screen's live backdrop;
 //! - `blacktap/demo/<n>`: attract segment n (the bot plays, `showcase` personality);
 //! - `blacktap/freeroam`: the isles after the Tab;
-//! - `blacktap/drydock`: the developer level.
+//! - `blacktap/drydock`: the developer level;
+//! - `blacktap/session/<n>` and `blacktap/moment/<id>`: a 52in1 session's parallel Round and
+//!   its moments (`session.rs`).
 //!
 //! Rules live in `rounds.rs` (the missions' vocabulary), `sea.rs` (ships), `foot.rs` (land),
 //! presentation in `present.rs`, the bot in `bot.rs`.
@@ -20,7 +22,7 @@ use pav_core::frame::SimEvent;
 use pav_core::games::{Game, GameBox, Outcome};
 use pav_core::input::InputFrame;
 use pav_core::ocean::Ocean;
-use pav_core::play::{AudioState, Banner, CameraHint, DrawList, FrameEffects, RumbleCue, Toast, UiModel};
+use pav_core::play::{AudioState, CameraHint, DrawList, FrameEffects, RumbleCue, UiModel};
 use pav_core::sim::{CheckpointRequest, Sim};
 use pav_kit::camera::{OrbitCamera, Surroundings};
 use pav_kit::demo::Showcase;
@@ -30,6 +32,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::content::Content;
+use crate::lines::{Said, slug};
+use crate::said;
 use crate::sea::Sea;
 use crate::world::World;
 
@@ -87,6 +91,47 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self { difficulty: 1.0, aim_assist: true, colorblind: "off".into(), subtitles: true, gull_toggle: true }
+    }
+}
+
+/// A banner as the game state keeps it: its words as lines (`Banner::shown` makes the text).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Banner {
+    pub text: Said,
+    pub sub: Said,
+    /// Seconds shown so far (the UI animates in and out).
+    pub age: f32,
+    /// sRGB hex.
+    pub color: String,
+    /// A Round's title: the part before " — " in capitals, over the rest.
+    #[serde(default)]
+    pub title: bool,
+}
+
+impl Banner {
+    /// The banner in the language in use.
+    pub fn shown(&self) -> pav_core::play::Banner {
+        let (text, sub) = if self.title {
+            let t = self.text.logical();
+            let (head, rest) = t.split_once(" — ").unwrap_or((t.as_str(), ""));
+            (pav_core::lines::display(head.to_uppercase()), pav_core::lines::display(rest.to_string()))
+        } else {
+            (self.text.text(), self.sub.text())
+        };
+        pav_core::play::Banner { text, sub, age: self.age, color: self.color.clone() }
+    }
+}
+
+/// A toast as the game state keeps it (`Toast::shown`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Toast {
+    pub text: Said,
+    pub age: f32,
+}
+
+impl Toast {
+    pub fn shown(&self) -> pav_core::play::Toast {
+        pav_core::play::Toast { text: self.text.text(), age: self.age }
     }
 }
 
@@ -172,6 +217,9 @@ pub struct BlackTap {
     /// The Drydock's state (stations, pads).
     #[serde(default)]
     pub dock: crate::drydock::Dock,
+    /// A 52in1 session's round (`session.rs`): a parallel Round or a moment. None in the game.
+    #[serde(default)]
+    pub session: Option<crate::session::Play>,
     /// Events to emit in the next `post` (from places without the event list).
     #[serde(skip)]
     pub pending_events: Vec<SimEvent>,
@@ -184,8 +232,12 @@ pub struct BlackTap {
     world: Option<Arc<World>>,
 }
 
-/// Parses a scene name's rest into a mode, a Round, a demo segment and a start step.
-fn parse_scene(rest: Option<&str>) -> Result<(Mode, u8, Option<u8>, Option<String>)> {
+/// A scene: its mode, Round, attract segment, start step and session part.
+type SceneParts = (Mode, u8, Option<u8>, Option<String>, Option<crate::session::Play>);
+
+/// Parses a scene name's rest into a mode, a Round, a demo segment, a start step and a
+/// session's part.
+fn parse_scene(rest: Option<&str>) -> Result<SceneParts> {
     let rest = rest.unwrap_or("");
     let (rest, step) = match rest.split_once('@') {
         Some((r, s)) => (r, Some(s.to_string())),
@@ -193,13 +245,28 @@ fn parse_scene(rest: Option<&str>) -> Result<(Mode, u8, Option<u8>, Option<Strin
     };
     let parts: Vec<&str> = rest.split('/').filter(|p| !p.is_empty()).collect();
     Ok(match parts.as_slice() {
-        [] => (Mode::Tab, 1, None, step),
-        ["title"] => (Mode::Title, 1, None, None),
-        ["drydock"] => (Mode::Drydock, 1, None, None),
-        ["freeroam"] => (Mode::FreeRoam, 6, None, None),
+        [] => (Mode::Tab, 1, None, step, None),
+        ["title"] => (Mode::Title, 1, None, None, None),
+        ["drydock"] => (Mode::Drydock, 1, None, None, None),
+        ["freeroam"] => (Mode::FreeRoam, 6, None, None, None),
         ["round", n] => {
             let n: u8 = n.parse().map_err(|_| anyhow!("blacktap/round/<1-6>: '{n}'"))?;
-            (Mode::Tab, n.clamp(1, 6), None, step)
+            (Mode::Tab, n.clamp(1, 6), None, step, None)
+        }
+        ["session", n] => {
+            let n: u8 = n.parse().map_err(|_| anyhow!("blacktap/session/<1-6>: '{n}'"))?;
+            (Mode::Tab, n.clamp(1, 6), None, None, Some(crate::session::Play::Round))
+        }
+        ["moment", id] => {
+            let c = crate::content::load()?;
+            let Some(m) = c.session.moment(id) else {
+                let ids: Vec<&str> = c.session.moment.iter().map(|m| m.id.as_str()).collect();
+                bail!("no moment '{id}' (session.toml: {})", ids.join(", "));
+            };
+            let first = c.missions.get(m.round as usize - 1).and_then(|d| d.step.first()).is_some_and(|s| s.id == m.step);
+            let moment =
+                crate::session::Moment { id: m.id.clone(), seconds: m.seconds as f32, left: m.seconds as f32, outcome: None };
+            (Mode::Tab, m.round.clamp(1, 6), None, (!first).then(|| m.step.clone()), Some(crate::session::Play::Moment(moment)))
         }
         ["demo", n] => {
             let n: u8 = n.parse().map_err(|_| anyhow!("blacktap/demo/<1-5>: '{n}'"))?;
@@ -211,15 +278,18 @@ fn parse_scene(rest: Option<&str>) -> Result<(Mode, u8, Option<u8>, Option<Strin
                 4 => (5, Some("key".to_string())),
                 _ => (6, Some("dive".to_string())),
             };
-            (Mode::Tab, round, Some(n.clamp(1, 5)), step)
+            (Mode::Tab, round, Some(n.clamp(1, 5)), step, None)
         }
-        other => bail!("unknown blacktap scene '{}' (title, round/<n>[@step], demo/<n>, freeroam, drydock)", other.join("/")),
+        other => bail!(
+            "unknown blacktap scene '{}' (title, round/<n>[@step], demo/<n>, freeroam, drydock, session/<n>, moment/<id>)",
+            other.join("/")
+        ),
     })
 }
 
 /// Builds a scene: the rest of its name after `blacktap/`.
 pub fn build(sim: &mut Sim, rest: Option<&str>) -> Result<()> {
-    let (mode, round, demo, step) = parse_scene(rest)?;
+    let (mode, round, demo, step, session) = parse_scene(rest)?;
     let content = crate::content::load()?;
     let level = if mode == Mode::Drydock { "drydock.toml" } else { "tab1.toml" };
     let world = crate::world::load(&crate::data(level).ok_or_else(|| anyhow!("games/blacktap/{level} is missing"))?)?;
@@ -272,6 +342,7 @@ pub fn build(sim: &mut Sim, rest: Option<&str>) -> Result<()> {
         best_round: 0,
         save_for: 0.0,
         dock: crate::drydock::Dock::default(),
+        session,
         pending_events: Vec::new(),
         tool_press: 0,
         content: Some(content.clone()),
@@ -291,6 +362,7 @@ pub fn build(sim: &mut Sim, rest: Option<&str>) -> Result<()> {
         Mode::Title => crate::rounds::title_setup(&mut game, sim),
         Mode::Tab => {
             if let Some(n) = demo {
+                // The caption kept here is the data's; `present` shows it translated.
                 let seg = content.demo.get(n as usize - 1);
                 game.showcase = Some(Showcase::new(
                     seg.map(|s| s.caption.as_str()).unwrap_or("Demo"),
@@ -363,13 +435,13 @@ impl BlackTap {
         self.atmos_len = seconds.max(0.01);
     }
 
-    pub fn banner(&mut self, text: &str, sub: &str, color: &str) {
-        self.banner = Some(Banner { text: text.into(), sub: sub.into(), age: 0.0, color: color.into() });
+    pub fn banner(&mut self, text: Said, sub: Said, color: &str) {
+        self.banner = Some(Banner { text, sub, age: 0.0, color: color.into(), title: false });
     }
 
-    pub fn toast(&mut self, text: &str) {
+    pub fn toast(&mut self, text: Said) {
         if self.toasts.len() < 4 {
-            self.toasts.push(Toast { text: text.into(), age: 0.0 });
+            self.toasts.push(Toast { text, age: 0.0 });
         }
     }
 
@@ -424,24 +496,32 @@ impl BlackTap {
         if let Some(step) = at {
             crate::rounds::start_at(self, sim, step);
         }
-        let title = def.title.clone();
-        let (head, sub) =
-            title.split_once(" — ").map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((title.clone(), String::new()));
-        self.banner(&head.to_uppercase(), &sub, "#e2b04a");
+        // The title's head in capitals over the rest ("FIRST ROUND" / "Fair Winds").
+        self.banner = Some(Banner {
+            text: crate::lines::round_title(&def),
+            sub: Said::default(),
+            age: 0.0,
+            color: "#e2b04a".into(),
+            title: true,
+        });
         sim.request_checkpoint(CheckpointRequest::Save);
     }
 
     /// Carries out mission actions.
     pub fn perform(&mut self, sim: &mut Sim, acts: Vec<Act>) {
         let c = self.content();
+        // A banner or toast written in a Round's data: its line made from the data.
+        let round = c.missions.get(self.round as usize - 1).map(|d| slug(&d.id)).unwrap_or_default();
         for a in acts {
             match a {
                 Act::Line(id) => self.dialog.say(&c.dialog, &id),
                 Act::Music(m) => self.music = m,
                 Act::Atmosphere(name) => self.set_atmosphere(&name, 4.0),
                 Act::Checkpoint => sim.request_checkpoint(CheckpointRequest::Save),
-                Act::Banner(t) => self.banner(&t, "", "#e2b04a"),
-                Act::Toast(t) => self.toast(&t),
+                Act::Banner(t) => {
+                    self.banner(Said::data(format!("round.{round}.banner.{}", slug(&t)), t), Said::default(), "#e2b04a")
+                }
+                Act::Toast(t) => self.toast(Said::data(format!("round.{round}.toast.{}", slug(&t)), t)),
                 Act::Game(name) => crate::rounds::act(self, sim, &name),
                 Act::Flag(_) | Act::Unflag(_) | Act::Count { .. } => {}
             }
@@ -463,9 +543,12 @@ impl BlackTap {
                     self.show("objective");
                 }
                 MissionEvent::OptionalDone(id) => {
-                    let text =
-                        c.missions.iter().flat_map(|m| &m.optional).find(|o| o.id == id).map(|o| o.text.clone()).unwrap_or(id);
-                    self.toast(&format!("Full Pour: {text}"));
+                    let objective = c
+                        .missions
+                        .iter()
+                        .find_map(|m| m.optional.iter().find(|o| o.id == id).map(|o| crate::lines::round_optional(m, o)))
+                        .unwrap_or_else(|| Said::name(id));
+                    self.toast(said!("toast.full_pour", objective = objective));
                 }
                 MissionEvent::OptionalFailed(_) => {}
                 MissionEvent::Complete => {
@@ -497,7 +580,7 @@ impl BlackTap {
         if self.spilled.is_none() {
             self.spilled = Some(2.5);
             self.stats.spilled += 1;
-            self.banner("SPILLED", "Back to the last checkpoint", "#a8322d");
+            self.banner(said!("banner.spilled"), said!("banner.spilled.sub"), "#a8322d");
         }
     }
 
@@ -735,8 +818,9 @@ impl Game for BlackTap {
                 return;
             }
         }
-        if self.mode == Mode::Tab && self.spilled.is_none() {
-            let Some(def) = c.missions.get(self.round as usize - 1).cloned() else { return };
+        if let Some(def) =
+            c.missions.get(self.round as usize - 1).cloned().filter(|_| self.mode == Mode::Tab && self.spilled.is_none())
+        {
             let mut answers: BTreeMap<String, bool> = BTreeMap::new();
             for name in def.game_names().0 {
                 let v = crate::rounds::eval(self, sim, &name);
@@ -750,8 +834,8 @@ impl Game for BlackTap {
                 *t += dt;
                 if *t > 4.0 {
                     self.between = None;
-                    if self.demo.is_some() {
-                        // Attract segments end with their Round.
+                    if self.demo.is_some() || self.session.is_some() {
+                        // Attract segments and a session's Round end with their Round.
                     } else if self.round < 6 {
                         let next = self.round + 1;
                         self.start_round(sim, next, false, None);
@@ -761,6 +845,8 @@ impl Game for BlackTap {
                 }
             }
         }
+        // A session's moment: its clock and its outcome, after the Round's own rules.
+        crate::session::post(self, sim, sim.dt());
     }
 
     fn hud(&self, _sim: &Sim) -> Vec<String> {
@@ -768,10 +854,9 @@ impl Game for BlackTap {
         let step = c
             .missions
             .get(self.round as usize - 1)
-            .and_then(|d| self.mission.current(d))
-            .map(|s| s.objective.clone())
+            .and_then(|d| self.mission.current(d).map(|s| crate::lines::round_step(d, s)))
             .unwrap_or_default();
-        vec![format!("Round {} — {}", self.round, step)]
+        vec![pav_core::t!("dev.hud.round", round = self.round, objective = step)]
     }
 
     fn status(&self, sim: &Sim) -> serde_json::Value {
@@ -873,6 +958,14 @@ impl Game for BlackTap {
     fn command(&mut self, sim: &mut Sim, name: &str, args: &serde_json::Value) -> Option<Result<serde_json::Value, String>> {
         self.caches();
         crate::commands::command(self, sim, name, args)
+    }
+
+    fn session_status(&self, _sim: &Sim) -> Option<pav_core::games::SessionStatus> {
+        crate::session::status(self)
+    }
+
+    fn moment_outcome(&self, _sim: &Sim) -> Option<bool> {
+        crate::session::moment_outcome(self)
     }
 }
 

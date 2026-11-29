@@ -274,10 +274,38 @@ pub struct HudFrame {
     pub view_serial: u64,
     /// Boss health bar: name and remaining fraction.
     pub boss: Option<(String, f32)>,
+    /// Something shootable stands within a shooter's reach of the player (`Sim::foe_near`).
+    pub foe_near: bool,
     /// The last pad with a note the player stepped on: label, note, tick.
     pub pad_note: Option<(String, String, u64)>,
     /// A `games` game's HUD lines (`Game::hud`).
     pub lines: Vec<String>,
+    /// A `games` game's prompts (`Game::prompts`): an action (`pav_ui::controls`) and what it
+    /// does; the window draws the device's own glyphs for each.
+    pub prompts: Vec<(String, String)>,
+    /// The pavilion's plaza (`crate::plaza`), while the player is on it.
+    pub plaza: Option<PlazaHud>,
+    /// The car the player drives (`crate::vehicle`): its gear for the HUD.
+    pub drive: Option<DriveHud>,
+}
+
+/// The car at the player's wheel, as the HUD shows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DriveHud {
+    /// The automatic gearbox's gear: -1 reverse, 1-5 forward.
+    pub gear: i8,
+    /// How far through the gear's band of speeds the car is, 0..1 (1: where it shifts up).
+    pub rpm: f32,
+}
+
+/// The plaza's stations as the window shows them: their names over them, and the prompt of
+/// the one the player stands at.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PlazaHud {
+    /// The station whose spot the player is on: an index into `plaza::STATIONS`.
+    pub near: Option<usize>,
+    /// The player's feet.
+    pub feet: Vec3,
 }
 
 /// Physics counters for the stats overlay.

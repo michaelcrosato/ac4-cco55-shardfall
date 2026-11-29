@@ -2284,12 +2284,14 @@ dependencies = [
  "gilrs",
  "glam 0.33.11",
  "log",
+ "miniz_oxide 0.8.9",
  "notify",
  "pav_audio",
  "pav_core",
  "pav_front",
  "pav_render",
  "pav_tools",
+ "pav_ui",
  "pav_view",
  "serde",
  "serde_json",
@@ -2387,12 +2389,27 @@ dependencies = [
  "pav_front",
  "pav_kit",
  "pav_render",
+ "pav_ui",
  "pav_view",
  "png",
  "serde",
  "serde_json",
  "tobj",
  "toml",
+]
+
+[[package]]
+name = "pav_ui"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "egui-wgpu",
+ "glam 0.33.11",
+ "log",
+ "pav_core",
+ "serde",
+ "web-time",
+ "wgpu",
 ]
 
 [[package]]

@@ -171,7 +171,7 @@ pub fn nav_glyph(nav: Nav, family: GlyphFamily) -> Glyph {
     }
 }
 
-/// The text on a keycap for a winit key name.
+/// The text on a keycap for a winit key name (named keys are lines: `front.key.*`).
 pub fn key_label(name: &str) -> String {
     if let Some(k) = name.strip_prefix("Key") {
         if k.len() == 1 {
@@ -182,19 +182,44 @@ pub fn key_label(name: &str) -> String {
         return d.to_string();
     }
     if let Some(d) = name.strip_prefix("Numpad") {
-        return format!("Num {d}");
+        return t!("front.key.numpad", n = d);
     }
     match name {
-        "ShiftLeft" | "ShiftRight" => "Shift".into(),
-        "ControlLeft" | "ControlRight" => "Ctrl".into(),
-        "AltLeft" | "AltRight" => "Alt".into(),
-        "Escape" => "Esc".into(),
-        "Backspace" => "Bksp".into(),
-        "Enter" | "NumpadEnter" => "Enter".into(),
-        "Space" => "Space".into(),
-        "CapsLock" => "Caps".into(),
+        "ShiftLeft" | "ShiftRight" => t!("front.key.shift"),
+        "ControlLeft" | "ControlRight" => t!("front.key.ctrl"),
+        "AltLeft" | "AltRight" => t!("front.key.alt"),
+        "Escape" | "Esc" => t!("front.key.esc"),
+        "Backspace" => t!("front.key.backspace"),
+        "Enter" => t!("front.key.enter"),
+        "Space" => t!("front.key.space"),
+        "CapsLock" => t!("front.key.caps"),
+        "Tab" => t!("front.key.tab"),
         other => other.to_string(),
     }
+}
+
+/// The marker a line's `{button}` blank is filled with (`button = glyph::SLOT` in the `t!`):
+/// [`pieces`] puts the glyph there. A private-use character with no letters, so neither the test
+/// languages nor the right-to-left layout touch it.
+pub const SLOT: &str = "\u{F8F2}";
+
+/// A line with [`SLOT`] markers as a row of pieces: its text around `glyphs` (one per marker, in
+/// order), so a sentence with a button in it stays one line of the book.
+pub fn pieces(line: &str, glyphs: &[Glyph]) -> Vec<Piece> {
+    let mut out = Vec::new();
+    let mut glyphs = glyphs.iter();
+    for (i, part) in line.split(SLOT).enumerate() {
+        if i > 0 {
+            if let Some(g) = glyphs.next() {
+                out.push(Piece::Glyph(g.clone()));
+            }
+        }
+        let part = part.trim();
+        if !part.is_empty() {
+            out.push(Piece::Text(part.to_string()));
+        }
+    }
+    out
 }
 
 /// Arrow keys draw a vector arrow instead of text: compass angle of the arrow.
@@ -259,8 +284,13 @@ const PAD_BODY: Color32 = Color32::from_rgb(28, 28, 34);
 const PAD_RIM: Color32 = Color32::from_rgb(92, 92, 104);
 const PAD_TEXT: Color32 = Color32::from_rgb(238, 236, 230);
 
-/// Draws `glyph` centred at `center`, `height` points tall; returns its rect.
+/// Draws `glyph` centred at `center`, `height` points tall; returns its rect. A glyph keeps its
+/// own orientation on a mirrored screen (the mouse's left button stays left).
 pub fn paint(p: &Painter, center: Pos2, height: f32, glyph: &Glyph, family: GlyphFamily, theme: &Theme) -> Rect {
+    crate::rtl::unmirrored(p, center.x, || paint_glyph(p, center, height, glyph, family, theme))
+}
+
+fn paint_glyph(p: &Painter, center: Pos2, height: f32, glyph: &Glyph, family: GlyphFamily, theme: &Theme) -> Rect {
     let sz = size(p, glyph, height, family, theme);
     let rect = Rect::from_center_size(center, sz);
     let h = height;

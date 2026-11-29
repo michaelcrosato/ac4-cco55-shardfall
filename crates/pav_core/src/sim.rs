@@ -169,6 +169,10 @@ pub struct Sim {
     pub history: History,
     /// Inputs since the scene was built (for replays and crash reports).
     pub recording: Replay,
+    /// Whose eyes the frame is seen through, when not the player's: in a shared world each
+    /// player's copy runs the same world and shows its own hero (`arpg::party`). Not part of
+    /// the state, which stays the same on every copy.
+    pub viewer: Option<EntityId>,
     pipeline: PhysicsPipeline,
     pub(crate) events: Vec<SimEvent>,
     /// True while re-simulating (rewind): no events, no recording.
@@ -190,6 +194,10 @@ pub enum CheckpointRequest {
 }
 
 const MAX_RECORDING_TICKS: u64 = 60 * 60 * 60;
+
+/// How near a shootable foe is "in reach" for touch's auto-fire: the bullet hell's emitters
+/// fire from 13 m (15 the boss), and a shot lives for 35 m.
+pub const FOE_REACH: f32 = 16.0;
 
 impl Sim {
     /// An empty world.
@@ -228,6 +236,7 @@ impl Sim {
             config,
             history: History::default(),
             recording: Replay { seed, ..Default::default() },
+            viewer: None,
             pipeline: PhysicsPipeline::new(),
             events: Vec::new(),
             replaying: false,
@@ -483,6 +492,18 @@ impl Sim {
 
     /// Where an entity stands: a character's feet (its `pos` is the capsule's centre), else
     /// its position.
+    /// The plaza's stations, while the player is on the pavilion's plaza (not in a room or
+    /// out in the wilderness).
+    pub fn plaza_hud(&self) -> Option<crate::frame::PlazaHud> {
+        let w = &self.state.world;
+        if !w.enabled || w.current_room.is_some() || self.state.game.is_some() {
+            return None;
+        }
+        let feet = self.feet(self.state.player?)?;
+        let edge = crate::world::PLAZA_HALF + 4.0;
+        (feet.x.abs() < edge && feet.z.abs() < edge).then(|| crate::frame::PlazaHud { near: crate::plaza::near(feet), feet })
+    }
+
     pub fn feet(&self, id: EntityId) -> Option<Vec3> {
         let e = self.state.entities.get(id)?;
         Some(match &e.character {
@@ -1042,7 +1063,11 @@ impl Sim {
             .and_then(|i| self.state.world.rooms.get(i as usize))
             .map(|r| crate::frame::RoomInfo { id: r.id, key: r.key.clone(), def: r.def.clone(), quarters: r.place.quarters });
         let c = &self.state.courses;
-        let invuln = self.player().and_then(|p| p.character.as_ref()).map(|c| c.invuln).unwrap_or(0.0);
+        let viewer_pos = self.viewer.and_then(|v| self.state.entities.get(v)).map(|e| e.pos);
+        let invuln = match self.viewer.filter(|_| viewer_pos.is_some()) {
+            Some(v) => self.state.entities.get(v).and_then(|e| e.character.as_ref()).map(|c| c.invuln).unwrap_or(0.0),
+            None => self.player().and_then(|p| p.character.as_ref()).map(|c| c.invuln).unwrap_or(0.0),
+        };
         let hud = crate::frame::HudFrame {
             course: c.hud(self.state.tick, self.dt()),
             last_result: c.last.clone(),
@@ -1056,8 +1081,12 @@ impl Sim {
             view: c.view.clone(),
             view_serial: c.view_serial,
             boss: self.boss_bar(),
+            foe_near: self.foe_near(FOE_REACH),
             pad_note: c.pad_note.clone(),
             lines: self.play_hud(),
+            prompts: self.play_prompts(),
+            plaza: self.plaza_hud(),
+            drive: self.drive_hud(),
         };
         RenderFrame {
             tick: self.state.tick,
@@ -1127,9 +1156,9 @@ impl Sim {
                 })
                 .collect(),
             statics: self.state.statics.clone(),
-            focus: self.state.focus,
-            focus_is_player: self.state.player.is_some(),
-            player: self.state.player,
+            focus: viewer_pos.unwrap_or(self.state.focus),
+            focus_is_player: self.state.player.is_some() || viewer_pos.is_some(),
+            player: if viewer_pos.is_some() { self.viewer } else { self.state.player },
             puppet_def: self.config.puppet.clone(),
             room,
             config: self.config_arc.clone(),
@@ -1142,7 +1171,7 @@ impl Sim {
                 .map(|p| crate::frame::ProjectileView { pos: p.pos, vel: p.vel, radius: p.radius, color: p.color })
                 .collect(),
             hud,
-            game: self.state.game.as_ref().map(|g| std::sync::Arc::new(g.frame(self))),
+            game: self.state.game.as_ref().map(|g| std::sync::Arc::new(g.frame_for(self, self.viewer))),
             play: self.state.play.as_ref().map(|g| std::sync::Arc::new(g.present(self))),
             animation_preview: None,
             studio_mode: crate::prop_preview::StudioMode::World,

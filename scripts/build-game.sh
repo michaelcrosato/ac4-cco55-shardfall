@@ -10,7 +10,7 @@ name="Assassins-Creed-IV-Black-Flag-AssassinsKegBlackTap-W9-$date-$model.html"
 mkdir -p dist
 # One dist build at a time (disk): drop older ones.
 find dist -maxdepth 1 -name 'Assassins-Creed-IV-Black-Flag-AssassinsKegBlackTap-W9-*.html' ! -name "$name" -delete
-scripts/build-web.sh --single-file --scene blacktap \
+scripts/build-web.sh --single-file --lines-game blacktap --scene blacktap \
 	--title "Assassin's Keg — Black Tap" \
 	--description "Assassin's Keg: Black Tap — sail the brig Black Tap, trade broadsides, swim ashore, climb a chapel tower and take a fort from its commodore. A pirate parody played straight, all procedural." \
 	--theme-color "#0f3b4c" \

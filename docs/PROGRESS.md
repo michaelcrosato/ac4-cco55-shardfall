@@ -2,39 +2,39 @@
 
 The current state of this repository, kept to one page because every session reads it (Claude
 Code loads it through `CLAUDE.md`). This repository is the game **Assassin's Keg: Black Tap**
-(`README.md`) on the Pavilion engine, vendored from shardfall @ `0098196` and extended. The
-game's journal is `docs/BUILD_LOG.md`, newest first; `docs/HISTORY.md` is shardfall's journal up
-to the vendoring (search it for engine background; don't add to it).
+(`README.md`) on the Pavilion engine, from shardfall @ `0098196`, synced to `d199a74`, extended.
+Its journal is `docs/BUILD_LOG.md`, newest first; `docs/HISTORY.md` is shardfall's journal up to
+the sync (search it for engine background; don't add to it).
 
-## Where things stand (2026-11-28)
+## Where things stand (2026-11-29)
 - **Shipped** (PR #1, merged 2026-10-17): one polished level, Tab I (a 1.2 km sea, three islands,
   six Rounds, free roam, 26 collectibles, three difficulties, the Drydock), a 10-foot front end
   with attract mode, phones attract-only, a kiosk flag. Every `PLAN.md` §14 box is ticked; the
   evidence, box by box, is BUILD_LOG's "§14 evidence map".
-- **Verified on `a0c43f3`**: `scripts/check.sh --full` all green (612 tests; each Round x 5
-  seeds, the whole Tab x 3, 30 min of attract); the single-file HTML in `dist/` was built from
-  that commit (only docs and `scripts/browser_check.mjs` changed after it); browser check 10/10.
-- **Distribution** (from 2026-11-02): the single-file HTML in `dist/`, kept current with every
-  PR that changes the browser build (`CLAUDE.md`, "Distribution"). No Vercel deploys.
-- **Re-checked 2026-11-28** in a fresh container: `scripts/check.sh` green (612 tests), the `.exe`
-  under Wine; the session hook now repairs a half-installed toolchain (BUILD_LOG).
-- **Windows `.exe`** (2026-10-19, from `f71af5e`): `scripts/build-windows.sh`, then
-  `scripts/smoke-windows.sh 40` under Wine + lavapipe: boots to the title, idles into attract,
-  saves next to the `.exe`, 0 errors. Not committed; the build script remakes it.
-- Code: the game is `crates/blacktap` with its data in `games/blacktap/`; the reusable kit is
-  `crates/pav_kit` and `crates/pav_front`; every engine change is listed in `ENGINE_UPSTREAM.md`.
-  Adding content: `docs/CONTENT_GUIDE.md`. Engine evaluation: `docs/ENGINE_ANALYSIS.md`.
+- **`docs/UPDATE_PLAN.md`, Stages 1–4 done.** Stage 1 is in `main` (#7). PR #8 holds the rest,
+  not yet in `main`. It needs a merge commit, which only the user can do (`docs/ESCALATIONS.md`).
+  - Stage 2: the engine synced with shardfall `d199a74`; our old `pav_ui` is `crates/pav_front`.
+  - Stage 3: 52in1 Catalogue v1 and Languages v1 (a line book, `?lang=`, test languages, RTL).
+  - Stage 4: Session Protocol v1, built and tested natively but shipped as `hub:session 0`
+    behind a flag (no WebGPU browser here).
+- **Verified on `035fd6a`**: `scripts/check.sh --full` all green (775 tests; each Round x 5
+  seeds, the Tab x 3, every moment x 5, 30 min of attract). The hub's checker reports 0
+  failures and 0 warnings on the package. `dist/` is built from that commit; the browser check
+  passes 6/10 (Chrome 158, below). The `.exe` smokes under Wine.
+- **52in1:** `scripts/hub-package.sh --game blacktap` makes the package; the wall is the user's
+  step (`docs/HUB_HANDOFF.md`).
+- **Distribution:** the single-file HTML in `dist/`, rebuilt by every PR that changes the browser
+  build (`CLAUDE.md`). No Vercel. The `.exe`: `scripts/build-windows.sh`, then
+  `scripts/smoke-windows.sh 40` (Wine + lavapipe: title, attract, saves, 0 errors); not committed.
+- Code: the game is `crates/blacktap` (data `games/blacktap/`), the kit `crates/pav_kit` and
+  `crates/pav_front`; engine changes: `ENGINE_UPSTREAM.md`; content: `docs/CONTENT_GUIDE.md`.
 
 ## Next
-- **Planned 2026-11-28, `docs/UPDATE_PLAN.md`:** the engine to shardfall `d199a74` and 52in1's game
-  standards: Stages 1-4 by its §9 `/goal` (effort xhigh); Stage 5, onto 52in1.com, is the user's.
-- **The plan is done**, Phase 10's optional Windows `.exe` included. Next for it: the user plays
-  it on real Windows (frame rate, DX12, gamepads, audio) and reports what they see.
-- **The user's call:** sending the engine changes upstream to shardfall (`ENGINE_UPSTREAM.md`,
-  the `docs/ENGINE_ANALYSIS.md` row for shardfall's `docs/FEEDBACK.md`), and anything past the
-  scope guards (`PLAN.md` §17.2: more Tabs, co-op, imported assets, touch controls).
-- More content inside Tab I goes through `docs/CONTENT_GUIDE.md`; run `scripts/check.sh` (and
-  `--full` after Round or level changes), then `scripts/build-game.sh` to refresh `dist/`.
+- **The user's:** land PR #8 (`docs/HUB_HANDOFF.md` §1); optionally run the hub's harness on a
+  GPU machine to turn sessions on (§2); then Stage 5, the wall (§3–4).
+- **Also the user's:** play the `.exe` on real Windows; send the engine changes upstream
+  (`ENGINE_UPSTREAM.md`); anything past `PLAN.md` §17.2's scope guards. More content:
+  `docs/CONTENT_GUIDE.md`, `scripts/check.sh` (`--full` after Round changes), then `dist/`.
 
 ## Known limits
 - No GPU here: 60 fps on the user's cards is unmeasured; instance, triangle and particle counts
@@ -45,13 +45,13 @@ to the vendoring (search it for engine background; don't add to it).
   under 0.1 fps. Browser audio starts after the first input (the title says so).
 - The container's browser is now Chrome 158 (Playwright 1.63): it destroys a WebGPU device that
   draws to a canvas under SwiftShader, so `browser_check.mjs` fails 4 of 10 for any build, the
-  committed one included (BUILD_LOG 2026-11-28). The game then panics instead of reporting it.
+  committed one included (BUILD_LOG 2026-11-28). The game now says the device was lost.
 - Some data files ignore unknown fields and some references aren't checked: CONTENT_GUIDE,
   "What no check catches". The art checklist's one note: the barracks' back wall is plain.
 - PR #1 had no code review (Codex hit its usage limit).
-- Engine (shardfall's open issues at the vendoring): its egui HUD and menus are invisible to the
-  tools (the game's own UI isn't: `pav front`); the `campaign` bot stalls on Shardfall's level 4;
-  copies of one asset patched to different materials under one key draw one material.
+- Engine (shardfall at `d199a74`): its pause menu is invisible to the tools (Shardfall's windows
+  aren't: `pav ui`; ours aren't: `pav front`); two UI crates, rumble paths and settings stores
+  side by side; translated, the HUD's tool icons fall back to a star (BUILD_LOG 2026-11-29).
 
 ## Keeping this page current
 When you finish something, add a dated entry at the top of `docs/BUILD_LOG.md` (what changed,

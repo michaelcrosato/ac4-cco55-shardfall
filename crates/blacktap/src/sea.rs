@@ -379,6 +379,12 @@ impl Sea {
             }
             let ev = self.ships[i].sail_step(&c, orders.helm, wind, ocean, &seabed, dt);
             self.naval_events(ev, &mut out, events);
+            // Fire and running aground wear a hull down between hits. The prize (the Restraint)
+            // gets the check a hit gives it every tick: worn to 0 un-disabled, the next hit sank
+            // it, and Round 2 ("Disable the TS Restraint") could never be finished.
+            if self.ships[i].tag == "restraint" && self.ships[i].id != me && self.ships[i].alive() {
+                self.after_damage(i, "wear", &mut out);
+            }
         }
 
         // ---- ships bump and ram
@@ -680,8 +686,9 @@ impl Sea {
             return;
         }
         let can_disable = s.tag == "restraint";
-        // A disabled prize stays afloat to be boarded.
-        if can_disable && s.disabled {
+        // A prize is disabled, never sunk (a blow that would sink it disables it instead), and a
+        // disabled prize stays afloat to be boarded.
+        if can_disable && (s.disabled || s.hull <= 0.0) {
             s.hull = s.hull.max(s.hull_max * 0.05);
         }
         if let Some(e) = s.update_state(can_disable) {

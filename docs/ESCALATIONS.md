@@ -6,6 +6,50 @@ unanswered, and every call made without a response. Newest first.
 Each entry: the date, the principle or approval involved, the question, what was decided and by
 whom (the user, or the agent after 15 minutes without a response), and the PR.
 
+## 2026-11-29 — Assassin's Keg: Stages 3 and 4 ride on PR #8 (a call made, later conflict)
+- **Conflict:** the `/goal` says each stage of `docs/UPDATE_PLAN.md` is its own PR, merged by the
+  agent. With #8 (Stage 2) still waiting on the user (the entry below), Stages 3 and 4 could not
+  go up as their own PRs: this session may push only `claude/busy-ptolemy-200kck`, which is #8's
+  branch, and a new PR needs a branch of its own. Left on local branches, they would be lost when
+  the container is reclaimed.
+- **Call made by the agent** (reported without stopping, as the doctrine asks after an unanswered
+  escalation): Stages 3 and 4 were pushed onto #8's branch as their own commits (a
+  fast-forward), so PR #8 now holds Stages 2–4 in order, all checked together
+  (`scripts/check.sh --full` on `035fd6a`). Stage 2 alone can still land first: its last commit
+  is `d53130f`. `docs/HUB_HANDOFF.md` §1 gives both ways.
+- **To undo:** reset the branch to `d53130f` and open Stages 3 and 4 as later PRs.
+- **PR:** #8.
+
+## 2026-11-29 — Assassin's Keg: the engine sync can't be merged with a merge commit
+- **Conflict:** the user's `/goal` says Stage 2 of `docs/UPDATE_PLAN.md` lands with a merge
+  commit, never a squash, so shardfall's `d199a74` stays an ancestor of `main`. The repository's
+  settings allow only squash (and rebase) merges: GitHub answered PR #8's merge with "405 Merge
+  commits are not allowed on this repository".
+- **Why the others won't do:**
+  - A squash drops shardfall's history, so the next sync needs another graft.
+  - A rebase rewrites upstream's ~196 commits.
+- **Options for the user:**
+  - (a) turn on "Allow merge commits" (Settings → General → Pull Requests) and merge #8 with a
+    merge commit;
+  - (b) let the agent fast-forward `main` to #8's head, which already holds the merge commit
+    `5e19beb`; GitHub then marks #8 merged.
+- **Default if no answer in 15 minutes:** (b). It lands exactly the history the goal asked for, a
+  revert can roll it back, and the agent's push is refused if a branch rule forbids it.
+- **Decided by:** the user. After 15 minutes without an answer the agent tried the default (b) at
+  00:21 UTC. The session's permission system refused the push to `main` (an agent may not move
+  `main` past the PR process on its own), so the call stays the user's: (a), or (b) done by the
+  user.
+- **Meanwhile:** Stages 3 and 4 were built on #8's branch and are now on it (the entry above).
+- **PR:** #8.
+
+## 2026-10-27 — Vercel: deploy on merge again?
+- **Question:** `CLAUDE.md` (2026-10-22) said never re-enable automatic deployments, and the user
+  now said a merge should update the site. Main only with no-op builds skipped, or deploy only
+  on request?
+- **Decided by:** the user, in chat: main only, skipping builds that can't change the game.
+- **PR:** the PR that adds `scripts/vercel-ignore.sh`.
+- **Superseded** 2026-11-02: the user retired Vercel (`docs/HISTORY.md`).
+
 ## 2026-10-16 — Co-op plan: three rulings
 - **Questions** (asked in chat with `docs/COOP_PLAN.md`, §12):
   - E1: where does a public signaling server run? An account, and any small cost, are the
@@ -31,6 +75,11 @@ whom (the user, or the agent after 15 minutes without a response), and the PR.
 - **Asked:** in chat, with the review page https://claude.ai/artifact/VjP2RUbwaSJ3ggXkrJJnQs
   (one verdict per figure: "reads well" or "joints read badly"; verdicts reach the agent).
 - **Decided by:** pending user. S3b was built around it and merged rigid (#64).
+- **Later (2026-10-18):** the review page no longer opens from a session and isn't in the
+  user's artifact list, so no verdict can arrive through it. The question stands; the page can
+  be rebuilt from `animsheet` sheets with `scripts/review_page.py` when the user wants it.
+- **Later (2026-10-21):** the page is back in the user's artifact list and opens; its
+  `verdicts` collection is empty. The question stands, still with no default.
 
 ## 2026-10-15 — S3, S3b, S4 and S5 built despite S1's "no" (the user's call)
 - **Question:** S1's "no" still stands, and the store design (§13) builds nothing after it. Build

@@ -98,7 +98,7 @@ impl Tunable for CutawaySettings {
         v.float("cut_radius", &mut self.cut_radius, 1.0, 40.0, "Horizontal radius of the cut (m)");
         v.bool("fade", &mut self.fade, "Dither out geometry between camera and player");
         v.float("fade_radius", &mut self.fade_radius, 0.2, 6.0, "Radius of the see-through tunnel (m)");
-        v.bool("front_cut", &mut self.front_cut, "Low cameras: remove everything between the camera and the player");
+        v.bool("front_cut", &mut self.front_cut, "Low cameras: remove what stands between camera and player");
         v.float("front_cut_below", &mut self.front_cut_below, 0.0, 90.0, "Front cut is used below this camera tilt (degrees)");
     }
 }
@@ -508,6 +508,13 @@ impl ViewSettings {
             self.sky = t;
         }
         pav_core::params::apply_map(self, &rest)
+    }
+
+    /// How far along the ground the camera may sit from the player (`CameraRig::max_reach`):
+    /// inside the fog, which closes in around the player and hides where the world stops
+    /// streaming. Without fog, no limit.
+    pub fn camera_reach(&self) -> f32 {
+        if self.fog { (self.fog_start - 8.0).max(10.0) } else { f32::INFINITY }
     }
 }
 
@@ -1077,7 +1084,7 @@ impl ViewBuilder {
         let library = Library::current();
         {
             let mut table = lock(&self.materials);
-            let mut surfaces = Surfaces { table: &mut table, library: &library, asset: &prop.asset, roles: &prop.roles };
+            let mut surfaces = Surfaces { table: &mut table, library: &library, owner: &prop.owner, roles: &prop.roles };
             for (index, part) in compiled.parts.iter().enumerate().filter(|(_, part)| !part.hidden) {
                 let (color, material) = surfaces.part(part, materials::seed(o.id.0, index as u32));
                 emit_prim(scene, &mut self.generated, part, o, scale, settings.style, color, material);
@@ -1286,7 +1293,9 @@ impl ViewBuilder {
             .unwrap_or(focus);
         scene.cutaway = rs::Cutaway {
             focus: feet + Vec3::Y * 0.9,
-            height_cut: c.height_cut && curr.focus_is_player && hint.is_none(),
+            // The pavilion's plaza is open sky: nothing over the player to hide, and the rift
+            // into Shardfall stands taller than the cut.
+            height_cut: c.height_cut && curr.focus_is_player && hint.is_none() && curr.hud.plaza.is_none(),
             cut_height: feet.y + c.cut_above,
             cut_radius: c.cut_radius,
             fade: c.fade && curr.focus_is_player && hint.is_none_or(|h| h.fade_occluders),
@@ -1298,6 +1307,9 @@ impl ViewBuilder {
             } else {
                 0.0
             },
+            // Kerbs, steps and wall stubs up to this height stay too: walls cut down to a
+            // floor plan, rather than a hole into the sky.
+            keep_below: feet.y + 0.25,
         };
         // The haze lies on the ground the player stands on.
         scene.post.haze_base = feet.y;
@@ -1453,7 +1465,7 @@ impl ViewBuilder {
                         cone: None,
                         scenery: false,
                     };
-                    let mut surfaces = Surfaces { table: &mut table, library: &library, asset: &p.asset, roles: &chunk.palette };
+                    let mut surfaces = Surfaces { table: &mut table, library: &library, owner: &p.asset, roles: &chunk.palette };
                     for (i, part) in parts.parts.iter().enumerate().filter(|(_, part)| !part.hidden) {
                         let (color, material) = surfaces.part(part, materials::seed(id, i as u32));
                         emit_prim(&mut baked, &mut generated, part, &o, p.scale, settings.style, color, material);
@@ -1564,6 +1576,7 @@ impl ViewBuilder {
                     color: if lum > 0.45 { Color::hex("#1d1f24") } else { Color::hex("#f6f3ea") },
                     mode: LabelMode::Floor,
                     facing: Default::default(),
+                    lean: 0.0,
                 };
                 emit_label(&mut scene.texts, &label, rig);
             }
@@ -1971,7 +1984,9 @@ fn emit_label(out: &mut Vec<Text3d>, l: &Label, rig: &CameraRig) {
         LabelMode::Floor => (right, fwd),
         LabelMode::Wall => {
             let n = l.facing.dir();
-            (Vec3::Y.cross(n).normalize_or(Vec3::X), Vec3::Y)
+            let (s, c) = l.lean.to_radians().sin_cos();
+            // Leaning back: the top tips away from the reader.
+            (Vec3::Y.cross(n).normalize_or(Vec3::X), Vec3::Y * c - n * s)
         }
         LabelMode::Billboard => {
             let f = rig.forward();
@@ -2275,7 +2290,7 @@ fn palette_hash(roles: &[(&str, &str)]) -> u64 {
 pub(crate) struct Surfaces<'a> {
     pub table: &'a mut MaterialTable,
     pub library: &'a Library,
-    pub asset: &'a str,
+    pub owner: &'a str,
     pub roles: &'a BTreeMap<String, String>,
 }
 
@@ -2306,7 +2321,7 @@ impl Surfaces<'_> {
         let qualified;
         let name = match mat.name.strip_prefix('#') {
             Some(key) => {
-                qualified = format!("{}#{key}", self.asset);
+                qualified = format!("{}#{key}", self.owner);
                 &qualified
             }
             None => &mat.name,
@@ -2522,7 +2537,7 @@ mod tests {
             rot,
             visual: Visual::new(Shape::Sphere { radius: 0.0 }, Color::WHITE),
             prop: Some(PropFrame {
-                asset: "WORKSHOP/test".into(),
+                owner: "WORKSHOP/test".into(),
                 parts: definition.compiled.clone(),
                 definition,
                 scale,
@@ -2641,6 +2656,36 @@ mod tests {
         let well = object(Arc::new(PropDef::new(Doc::read(plain).unwrap()).unwrap()), 1.0, Vec3::ZERO, Quat::IDENTITY);
         let scene = draw(&mut ViewBuilder::default(), &well);
         assert!(scene.meshes.iter().all(|m| m.material == 0) && scene.sdfs.iter().all(|s| s.material == 0));
+    }
+
+    #[test]
+    fn copies_patched_under_one_key_draw_their_own_materials() {
+        use pav_core::prop_instance::PropInstance;
+        let stock = props::get("BUILTIN/box").unwrap();
+        let cube = |base: &str| {
+            let ops = vec![
+                serde_json::json!({"op": "add", "material": "skin", "value": {"base": base}}),
+                serde_json::json!({"op": "set", "part": "body", "fields": {"mat": "skin"}}),
+            ];
+            let def = props::patched(&stock, &ops).unwrap();
+            let prop = PropInstance::new("BUILTIN/box", def, 1.0, false).unwrap().with_patch(&ops).frame();
+            RenderObject { prop: Some(prop), ..object(stock.clone(), 1.0, Vec3::ZERO, Quat::IDENTITY) }
+        };
+        let (brick, oak) = (cube("MAT/brick_wall"), cube("MAT/oak_planks"));
+        let mut builder = ViewBuilder::default();
+        let slot = |builder: &mut ViewBuilder, o: &RenderObject| {
+            let mut scene = draw(builder, o);
+            lock(&builder.materials).attach(&mut scene);
+            let slot = (scene.meshes[0].material & 0xfff) as usize;
+            assert_ne!(slot, 0);
+            (slot, scene.materials[slot])
+        };
+        let (brick_slot, brick_row) = slot(&mut builder, &brick);
+        let (oak_slot, oak_row) = slot(&mut builder, &oak);
+        assert_ne!(brick_slot, oak_slot, "each patched copy has its own row");
+        assert_ne!(brick_row, oak_row);
+        // Drawing the oak copy left the brick copy's row as it was.
+        assert_eq!(slot(&mut builder, &brick), (brick_slot, brick_row));
     }
 
     #[test]

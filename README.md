@@ -19,7 +19,7 @@ extended here into a foundation for the full game.
 |---|---|
 | **Initial Date** | 2026-10-17 |
 | **SOURCE** | *Assassin's Creed IV: Black Flag* (Ubisoft Montreal, 2013; PS3, PS4, Xbox 360, Xbox One, Wii U, PC) |
-| **GAME ENGINE** | Pavilion (shardfall), https://github.com/michaelcrosato/shardfall at commit `0098196` ("Co-op plan on hold (#74)"), workspace 0.1.0: Rust 1.98.1 (edition 2024), wgpu 30 (WebGPU; Vulkan/DX12 natively), rapier3d 0.36, egui 0.36, winit 0.30.13, gilrs 0.11, cpal 0.18, glam 0.33, wasm-bindgen 0.2.129. Vendored and extended in this repository ([`ENGINE_UPSTREAM.md`](ENGINE_UPSTREAM.md) lists every engine change). |
+| **GAME ENGINE** | Pavilion (shardfall), https://github.com/michaelcrosato/shardfall vendored at `0098196` ("Co-op plan on hold (#74)") and synced to `d199a74` (2026-11-19, #107) by a merge on 2026-11-28, workspace 0.1.0: Rust 1.98.1 (edition 2024), wgpu 30 (WebGPU; Vulkan/DX12 natively), rapier3d 0.36, egui 0.36, winit 0.30.13, gilrs 0.11, cpal 0.18, glam 0.33, wasm-bindgen 0.2.129. Vendored and extended in this repository ([`ENGINE_UPSTREAM.md`](ENGINE_UPSTREAM.md) lists every engine change). |
 | **Environment** | Claude Code 2.1.302 in an Anthropic-managed cloud container (claude.ai/code remote session launched from the Claude desktop app); Ubuntu 24.04.5 LTS, Linux 6.18 x86_64, 4 vCPUs, 15 GiB RAM, no GPU (Mesa lavapipe for headless rendering); headless Chromium 1194 via Playwright 1.56.1 (WebGPU on SwiftShader) for browser checks; Node 22, Python 3. Targets: the browser (Chrome/Edge with WebGPU, one self-contained HTML file), native Linux and Windows. |
 | **Model and Effort Level** | Planning: Anthropic Claude Opus 5.5 (`claude-opus-5-5`), effort max (confirmed from session metadata). Implementation: Anthropic **Claude Opus 5.5** (`claude-opus-5-5`), effort **xhigh** — confirmed with `get_session` (`session_context.model` = `claude-opus-5-5`, `external_metadata.last_served_model` = `claude-opus-5-5`, `effort_level` = `xhigh`). |
 
@@ -28,7 +28,7 @@ The engine evaluation is separate from this block: [`docs/ENGINE_ANALYSIS.md`](d
 ## How to play
 
 - **Browser:** open
-  [`dist/Assassins-Creed-IV-Black-Flag-AssassinsKegBlackTap-W9-2026-10-17-Claude-Opus-5.5.html`](dist/)
+  [`dist/Assassins-Creed-IV-Black-Flag-AssassinsKegBlackTap-W9-2026-11-29-Claude-Opus-5.5.html`](dist/)
   in Chrome or Edge (WebGPU), straight from disk (`file://`) — no server, no other files. A
   gamepad is best (DualSense and Xbox glyphs follow the last device you touched); keyboard and
   mouse work too. On a phone the page plays the attract demo; tap ☰ for the menu and About.
@@ -122,7 +122,7 @@ Round (`cargo test -p blacktap --test rounds -- --ignored`) and the whole Tab
 ## Credits
 
 - Engine: Pavilion, from [shardfall](https://github.com/michaelcrosato/shardfall) (vendored at
-  `0098196`; changes in [`ENGINE_UPSTREAM.md`](ENGINE_UPSTREAM.md)).
+  `0098196`, synced to `d199a74`; changes in [`ENGINE_UPSTREAM.md`](ENGINE_UPSTREAM.md)).
 - Fonts: Pirata One and Alegreya Sans, SIL Open Font License (`assets/fonts/*/OFL.txt`).
 - Music: traditional sea shanties (public domain), arranged in ABC and synthesized; the title
   theme is original.

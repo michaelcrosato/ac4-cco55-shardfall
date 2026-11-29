@@ -6,6 +6,214 @@ compactions: after any restart read §14, then the top of this file, then `git l
 
 ---
 
+## 2026-11-29 — Stage 4: 52in1 sessions (parallel Rounds and eight moments), behind a flag
+
+**Built** (`docs/UPDATE_PLAN.md` §6, Stage 4; AI Hub Session Protocol v1)
+- **A session layer any hook game can use** (`pav_core::games`).
+  - A game registers it with `Entry.with_session(fn() -> SessionInfo)`: the parallel round's
+    scene from the hub's seed, its minutes, and its moments.
+  - `MomentDef { id, verb, seconds, goal_en, scene, lasts }` and `SessionInfo::check()` hold the
+    protocol's rules: a verb from its list, 3–60 s, a goal of at most 60 characters, distinct ids,
+    none or at least five.
+  - The game answers `Game::session_status` (progress, a label, finished) and
+    `Game::moment_outcome` from its own state, so copies and replays agree.
+- **The driver** (`pav_app::session::HookRound`), for a hub page whose start scene is such a game:
+  - `connect()` with the page's modes, then the round's scene built from the seed and held, then
+    `ready()`, a 3-2-1 countdown, progress about once a second, and one result: `{time}` when a
+    parallel Round is finished, `{score}` at time-up, `{won, time}` for a moment. Nothing after
+    `end`.
+  - In a session the front end stays in play mode: no title, menus, pause, attract, kiosk or
+    quitting, and saved progress is neither read nor written. CPU adapters get the Low preset.
+  - Shardfall's own round path (`round.rs`) still runs only when the start scene isn't a hook
+    game, so it never runs for Black Tap.
+- **Black Tap** (`games/blacktap/session.toml`, `crates/blacktap/src/session.rs`).
+  - Parallel: Round 1 or Round 4, picked by the seed, 5 minutes. Scenes `blacktap/session/N`
+    play one Round alone (the Tab doesn't flow on).
+  - Eight moments from Round checkpoints (`blacktap/moment/ID`), each with its own clock that
+    runs with the world, cleared or failed in the sim, with a CLEARED/FAILED banner and a time
+    bar:
+
+    | id | verb | s | from | the bot, 12 seeds |
+    |---|---|---|---|---|
+    | flotsam | collect | 40 | Round 1 @flotsam | 23–25 s |
+    | gunboat | defeat | 60 | Round 2 | 29–45 s |
+    | boarding | defeat | 30 | Round 2 @board | 10 s |
+    | chapel | climb | 30 | Round 4 @chapel | 19 s |
+    | leap | jump | 12 | Round 4 @leap | 3 s |
+    | infiltrate | sneak | 20 | Round 6 | 3 s |
+    | drye | defeat | 40 | Round 6 | 9 s |
+    | dive | escape | 20 | Round 6 @dive | 9 s |
+  - One new condition, `gunboat_sunk`; `level_check` checks `session.toml` too; five new lines
+    (`hud.moment.time`, `moment.cleared`, `moment.failed`, `session.progress`,
+    `session.finished`).
+- **The flag.** `games/blacktap/web/hub.json` has every session tag (parallel and moments, 1–4
+  players, 5 minutes, the goals, the eight moments) but keeps `"session": 0`, so the page is
+  catalogue-only. `scripts/hub-package.sh --game blacktap --sessions` builds the `hub:session 1`
+  page with the session client for the hub's harness; `scripts/hub_check.py --gpu` runs it on a
+  GPU machine.
+- **Round 2 fix** (`sea.rs`): fire or running aground could wear the TS Restraint to 0 hull without
+  disabling it, and the next hit sank it, so "Disable the TS Restraint" could never be finished.
+  Now the Restraint is checked every tick and is disabled, never sunk. Test
+  `a_worn_out_restraint_is_disabled_never_sunk`.
+- **The Stage 5 hand-off:** `docs/HUB_HANDOFF.md`, the owner's steps in order.
+
+**Verified** (on `035fd6a`)
+- `scripts/check.sh --full`: all green, 775 tests plus the long runs: every Round x 5 seeds,
+  the Tab x 3, every moment x 5 seeds with the bot (all cleared) and left alone (all failed),
+  the parallel Rounds x 5 seeds, 30 min of attract. Clippy native and wasm32 clean; no WGSL
+  changed.
+- New tests: `crates/blacktap/tests/session.rs` (the hub file matches the code; the same seed
+  gives the same set-up and state hash; the bot clears every moment within 80% of its time; the
+  shortest moment left alone fails; a parallel Round reports progress, finishes and doesn't flow
+  on) and `pav_app`'s `session::tests` (the protocol against a stand-in game: progress, one
+  `{time}`, `{score}` at time-up, a moment won and lost, seeds and scenes, nothing after `end`).
+- `scripts/hub-package.sh --game blacktap`: the hub's checker reports 0 failures, 0 warnings,
+  83 checks. The page is 19.3 MB (73% of 25 MiB) and the covers are 1920x1440 baseline q90.
+  With `--sessions`: 0 failures, 0 warnings, 111 checks.
+- The hub's harness on SwiftShader (Node Playwright, one parallel and one moments case): hello
+  with both modes and seats 1–4, `ready` with no key press, the countdown, seeded
+  `Math.random`, a progress report, the welcome naming the moment; then Chrome 158 destroyed the
+  device at about 2 s and the game called `fail()`.
+- `dist/` rebuilt (19.3 MB); `node scripts/browser_check.mjs`: 6 of 10, the same four Chrome 158
+  failures as the committed page (BUILD_LOG 2026-11-28).
+- The Windows `.exe` (`scripts/build-windows.sh`, `scripts/smoke-windows.sh 40` under Wine +
+  lavapipe): boots to the title, attract at 10.8 s, `blacktap_settings.json` saved beside it, 0
+  errors.
+
+**Decisions**
+- **`hub:session 0`, the layer behind a flag** (the goal's fallback): the protocol needs the hub's
+  harness to pass in a real WebGPU browser, and this container has none. Its Chrome 158 destroys
+  a WebGPU device that draws under SwiftShader, and the goal rules out pinning another browser.
+  The steps for a GPU machine are `docs/HUB_HANDOFF.md` §2.
+- Parallel uses Rounds 1 and 4 only: the bot finishes them in 23–26 s and 50 s on every seed.
+  Rounds 2, 3, 5 and 6 vary too much with the seed (90 s to 10 min) for a race.
+- Moments dropped: "silence a battery" (the bot needs 73–84 s on 2 of 12 seeds), "escape to the
+  open sea" (47 s) and "disable the Restraint" (39–45 s), too close to the 60 s cap.
+- `MomentDef.lasts`: a moment still going at time-up counts as cleared, for "survive" goals as
+  the spec allows. None of Black Tap's use it.
+- `pav_app`'s session tests use a stand-in game: building Black Tap's scenes there swaps the
+  global line book and raced the menu tests.
+
+**Open**
+- Sessions turn on only after the hub's harness passes on a GPU machine (`docs/HUB_HANDOFF.md`).
+- The moments' time limits come from the bot. A first-time player may need longer for `gunboat`,
+  the tightest (the bot uses up to 75% of its 60 s).
+
+---
+
+## 2026-11-29 — Stage 3: AI Hub Catalogue v1 and Languages v1
+
+**Built** (`docs/UPDATE_PLAN.md` §6, Stage 3)
+- **The 52in1 package.**
+  - `scripts/hub-package.sh --game blacktap --model "Claude Opus 5.5" --effort xhigh` writes
+    `target/hub/package/games/assassins-keg-black-tap.html` and
+    `covers/assassins-keg-black-tap/0–2.jpg`, plus `target/hub/HANDOFF.txt` beside it.
+  - The head comes from `games/blacktap/web/hub.json`: Action; third-person, stealth, vehicles,
+    comedy, gamepad; source and series; `webgpu required`; `hub:session 0` (Stage 4).
+  - The strip comes from native captures (`scripts/hub_covers_native.sh`): the title, a Second
+    Round broadside, ashore in the Fifth.
+  - `pack_single_html.py` learnt catalogue-only pages, `hub:source`/`hub:series` and 3–60 s
+    moments.
+- **Languages.**
+  - Black Tap has a line book of 663 lines: its own, lines made from its data, and the UI kit's
+    `front.*` lines.
+  - Every word players read goes through it: `t!`, `data_line`, and `Said` for text kept in game
+    state.
+  - The kit draws any of the hub's scripts (`set_script_fonts`) and mirrors right to left.
+  - `dist/` now packs the book and the fonts (19.1 MB).
+  - How it works: `docs/LANGUAGES.md`, "Games on the hook".
+- **The hub's rules.**
+  - Every storage key is `blacktap_*` or `blacktap.*`.
+  - A lost GPU device stops drawing and says so (`AIHub.fail()` in a hub page) instead of
+    panicking.
+  - The PS button and Create+Options mean nothing to the game. Black Tap had the touchpad on
+    gilrs's Mode, which is the PS button.
+  - 52in1's music and effects volumes multiply the game's.
+
+**Verified**
+- `scripts/check.sh`: all green (762 tests).
+- New tests:
+  - `crates/pav_front/tests/lines.rs`: every `t!` id is in the book and every line is used; in
+    ar-XB the pointer hovers the menu on the right;
+  - `crates/blacktap/tests/lines.rs`: the same for the game's lines, data-line families,
+    blanks, and Round 2 played in `en` and `en-XA` to the same state hash;
+  - `crates/blacktap/tests/translations.rs`: a missing, empty or broken translation shows the
+    English;
+  - the hub's buttons and volumes (`pav_app`);
+  - the ignored long runs (`cargo test -p blacktap -- --ignored`), 10 of 10.
+- English output is pixel-identical: all 43 of the kit's test screenshots and the Round 2 HUD.
+- `pav front screen=title lang=en-XA` / `ar-XB` (mirrored, Arabic letters joined) / `zh-XC`,
+  and the HUD the same, read through.
+- **The hub's checker on the package: 0 failures, 0 warnings, 83 checks** (strip included,
+  compared with the 3,235 games on the wall). The page is 19.1 MB, 72% of the 25 MiB limit, and
+  its head is in the spec's order with the `game-lines` block after the tags.
+- `node scripts/browser_check.mjs`: 6 of 10, as before (Chrome 158). The device loss is now a
+  message, with no CRASH.
+
+**Decisions**
+- Battery markers now say "West Battery", "Mortar Tower" (whole lines), not "west battery", so
+  translators don't see an internal key.
+- In right-to-left languages the D-pad follows the arrows as drawn.
+- Lost-device handling stops the app with a message. It doesn't try to rebuild the device.
+
+**Open**
+- The kit picks HUD tool icons and ship weapon arcs by matching the game's English names, so in
+  a translated language they fall back to a star or the default arcs. Fixing it needs a key in
+  `pav_core`'s UI model.
+- 3D sign text in the Drydock stays English: the renderer's own font, as `docs/LANGUAGES.md`
+  says.
+
+---
+
+## 2026-11-28 — Stage 2: the engine synced with shardfall `d199a74`
+
+**Built** (`docs/UPDATE_PLAN.md` §6, Stage 2)
+- Shardfall's 34 PRs since `0098196` (#75–#107) merged in with a merge commit (`5e19beb`), so
+  `d199a74` is an ancestor of `main`.
+  - It came in on a local graft (`git replace --graft 514fc6f 0098196`), deleted after.
+  - What came: `lines` (languages), the plaza and splash, controller-first input, upstream's
+    `pav_ui`, the 52in1 plumbing (`hub`, `round`, `coop`, moments), #76 patched copies'
+    materials, #78 the campaign bot.
+- 25 files conflicted, as the trial predicted. Their resolutions are in the merge commit's
+  message and `ENGINE_UPSTREAM.md`, "The sync with `d199a74`".
+- Breaks git didn't flag, fixed:
+  - a 52in1 session ran Shardfall's round for any page; now only when the page starts on
+    Shardfall;
+  - `capture` would draw Black Tap's HUD by default; a hook game draws it only with `ui=true`;
+  - `build-game.sh` failed on the packer's icon step; `--icon` now gives the page its own
+    icon;
+  - the page would carry Shardfall's line book and fonts (`build-web.sh --no-lines` until
+    Stage 3);
+  - `zones::Label.lean` in `structures.rs`;
+  - `pav_app`'s `touch` moved to `pav_ui`;
+  - `check.sh` tests `pav_ui` and `pav_app`, and its WGSL base is `d199a74`.
+- `dist/` rebuilt: 13,963,235 bytes (+0.5 MB of engine code). `README.md` links it.
+
+**Verified**
+- `scripts/check.sh --full`: **all green, 17 m 23 s**:
+  - fmt, clippy `-D warnings` native and wasm32, WGSL;
+  - tests **763 passed, 0 failed, 15 ignored** (612 before: upstream's tests plus `pav_app`'s and
+    `pav_ui`'s);
+  - each Round × 5 seeds, the whole Tab × 3, 30 min of attract.
+- Captures against the pre-merge build (title, Rounds 1–6 at tick 240, Round 2's HUD): identical,
+  except Round 5 (RMSE 0.017).
+  - There, a dithered patch on the sand between camera and player is gone: upstream's "keep the
+    ground" in `cut_away` (#83/#84) stops the occluder fade from dithering the floor.
+- `node scripts/browser_check.mjs`: 6 of 10, the same as the committed build. The 4 failures are
+  the container's Chrome 158 (2026-11-28 entry).
+- Windows: `scripts/build-windows.sh` 2 m 54 s, `shardfall.exe` 91,764,361 bytes (+7.5 MB: the Noto fonts
+  native builds now carry); `scripts/smoke-windows.sh 30`: scene `blacktap`, title 2.4 s, boot 4.1 s,
+  attract 11.1 s (DEMO PLAY over the Second Round), 0 ERROR / WARN / CRASH.
+
+**Decisions** (the plan's decision 8)
+- The start scene is the first game with a front end, else upstream's splash and plaza.
+- A game's camera hint skips the height and front cuts (as before); `max_reach` limits the engine
+  rig only.
+- Two UI crates, two rumble paths, two settings stores and two UI tools stay side by side for now
+  (`ENGINE_UPSTREAM.md`).
+
+---
+
 ## 2026-11-28 — Stage 1 of the update plan: our UI kit is `pav_front`, the base is findable
 
 **Built** (`docs/UPDATE_PLAN.md` §6, Stage 1)

@@ -11,12 +11,14 @@ pub mod drydock;
 pub mod foot;
 pub mod game;
 pub mod island;
+pub mod lines;
 pub mod looks;
 pub mod map;
 pub mod paths;
 pub mod present;
 pub mod rounds;
 pub mod sea;
+pub mod session;
 pub mod stealth;
 pub mod traverse;
 pub mod vfx;
@@ -60,7 +62,9 @@ pub fn register() {
             "Assassin's Keg: Black Tap — sail, swim, climb and strike across the Saltwind Isles.",
             game::build,
         )
-        .with_front_end(front_end),
+        .with_front_end(front_end)
+        .with_lines(lines::book)
+        .with_session(session::info),
     );
     if let Some(text) = data("bindings.toml") {
         let file: BindingsFile = toml::from_str(&text).unwrap_or_default();
@@ -71,8 +75,9 @@ pub fn register() {
 }
 
 /// The front end's view of the game: title, scenes, chapters, the attract playlist, credits,
-/// theme, bindings and the audio banks.
+/// theme, bindings and the audio banks. Its words are in the language in use (`lines`).
 pub fn front_end() -> pav_core::play::FrontEndInfo {
+    use lines::data_line;
     let c = content::load().unwrap_or_default();
     let text = |p: &str| data(p).map(|t| t.into_owned()).unwrap_or_default();
     let mut songs: Vec<(String, String)> = data_files()
@@ -80,16 +85,42 @@ pub fn front_end() -> pav_core::play::FrontEndInfo {
         .map(|p| (p.trim_start_matches("shanties/").trim_end_matches(".abc").to_string(), text(p)))
         .collect();
     songs.sort();
+    let demo = c
+        .demo
+        .iter()
+        .enumerate()
+        .map(|(i, s)| pav_core::play::DemoSegment {
+            name: data_line(&format!("demo.{}.name", i + 1), &s.name),
+            caption: data_line(&format!("demo.{}.caption", i + 1), &s.caption),
+            ..s.clone()
+        })
+        .collect();
     pav_core::play::FrontEndInfo {
-        title: c.info.title.clone(),
-        tagline: c.info.tagline.clone(),
+        title: data_line("game.title", &c.info.title),
+        tagline: data_line("game.tagline", &c.info.tagline),
         id: c.info.id.clone(),
         title_scene: c.info.title_scene.clone(),
         new_game_scene: c.info.new_game_scene.clone(),
         training_scene: c.info.training_scene.clone(),
-        chapters: c.info.chapter.iter().map(|ch| (ch.label.clone(), ch.scene.clone())).collect(),
-        demo: c.demo.clone(),
-        credits: c.credits.iter().map(|b| (b.heading.clone(), b.body.clone())).collect(),
+        chapters: c
+            .info
+            .chapter
+            .iter()
+            .enumerate()
+            .map(|(i, ch)| (data_line(&format!("game.chapter.{}", i + 1), &ch.label), ch.scene.clone()))
+            .collect(),
+        demo,
+        credits: c
+            .credits
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                (
+                    data_line(&format!("credits.{}.heading", i + 1), &b.heading),
+                    data_line(&format!("credits.{}.body", i + 1), &b.body),
+                )
+            })
+            .collect(),
         theme: text("ui/theme.toml"),
         bindings: text("bindings.toml"),
         banks: ["sounds", "music", "ambience", "fx"].iter().map(|n| (n.to_string(), text(&format!("{n}.toml")))).collect(),

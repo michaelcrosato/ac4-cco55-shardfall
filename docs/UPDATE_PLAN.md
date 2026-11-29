@@ -336,6 +336,10 @@ Later builds follow `docs/nightly-import.md`, "A new build of a game on the wall
 comes out and `-v2` keeps the date and votes. Stage 3's package script leaves a hand-off note
 with the file, its checks and its size.
 
+**The hand-off** (2026-11-29): `docs/HUB_HANDOFF.md` lists the owner's steps in order: land
+Stage 2 with a merge commit, optionally run the hub's harness on a GPU machine to turn sessions
+on, make the package, then the 52in1 session above.
+
 ## 7. Benefits
 
 **From the engine sync:**

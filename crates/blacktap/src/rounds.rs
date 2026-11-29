@@ -14,6 +14,8 @@ use pav_kit::naval::{BatteryKind, CaptainKind, Faction, Helm};
 use serde_json::json;
 
 use crate::game::{BlackTap, Body, Mode, b};
+use crate::lines::Said;
+use crate::said;
 use crate::sea::{HelmInput, SeaEvent};
 
 /// Action names (exact, or a prefix ending in ':').
@@ -59,6 +61,7 @@ pub const CONDS: &[&str] = &[
     "ashore",
     "at_helm",
     "escaped",
+    "gunboat_sunk",
 ];
 
 /// Whether the vocabulary handles a name used in data.
@@ -242,6 +245,8 @@ pub fn eval(g: &BlackTap, sim: &Sim, name: &str) -> bool {
     match name {
         "sails_raised" => g.sea.my_ship().is_some_and(|s| s.sail >= 1),
         "gunboats_sunk" => g.sea.by_tag("gunboat").all(|s| !s.alive()) && g.sea.by_tag("gunboat").next().is_some(),
+        // A session's moment (session.toml): one gunboat down.
+        "gunboat_sunk" => g.sea.by_tag("gunboat").any(|s| !s.alive()),
         "restraint_disabled" => g.sea.by_tag("restraint").any(|s| s.disabled),
         "restraint_disabled_by_chain" => g.flags.contains("restraint_disabled_by_chain"),
         "fort_silent" => !g.sea.batteries.is_empty() && g.sea.batteries.iter().all(|b| b.destroyed),
@@ -275,7 +280,7 @@ pub fn sea_events(g: &mut BlackTap, sim: &mut Sim, input: &InputFrame, evs: Vec<
                 g.stats.collectibles += 1;
                 g.mission.add("flotsam", 1);
                 g.dialog.say(&c.dialog, "r1_flotsam_got");
-                g.toast("Flotsam: +2 timber, +1 iron");
+                g.toast(said!("toast.flotsam"));
                 g.show("flotsam");
             }
             SeaEvent::Fired { ship, weapon } => {
@@ -308,14 +313,7 @@ pub fn sea_events(g: &mut BlackTap, sim: &mut Sim, input: &InputFrame, evs: Vec<
                     g.mission.set_flag("battery_first");
                 }
                 g.dialog.say(&c.dialog, "r3_battery_down");
-                g.toast(&format!(
-                    "{} silenced",
-                    match name.as_str() {
-                        "west" => "West Battery",
-                        "north" => "North Battery",
-                        _ => "Mortar Tower",
-                    }
-                ));
+                g.toast(said!("toast.battery_silenced", battery = battery_name(&name)));
                 g.show("battery");
             }
             SeaEvent::PlayerHit { damage } => {
@@ -346,7 +344,8 @@ pub fn sea_events(g: &mut BlackTap, sim: &mut Sim, input: &InputFrame, evs: Vec<
                     g.mission.set_flag("restraint_tagged");
                 }
                 events.push(SimEvent::cue("objective_new", g.sea.ship(id).map(|s| s.world(Vec3::Y * 5.0)).unwrap_or_default()));
-                g.toast(&format!("Tagged: {}", g.sea.ship(id).map(|s| s.name.clone()).unwrap_or_default()));
+                let ship = g.sea.ship(id).map(ship_name).unwrap_or_default();
+                g.toast(said!("toast.tagged", ship = ship));
                 g.show("spyglass");
             }
         }
@@ -664,7 +663,42 @@ pub fn apply_upgrade(g: &mut BlackTap, up: &str) {
         _ => {}
     }
     g.flags.insert(format!("upgrade_{up}"));
-    g.toast(&format!("Upgrade: {}", up.replace('_', " ")));
+    g.toast(said!("toast.upgrade", upgrade = upgrade_name(up)));
+}
+
+/// An upgrade's name (the shipwright's tile).
+pub fn upgrade_name(up: &str) -> Said {
+    match up {
+        "reinforced_hull" => said!("shipwright.reinforced_hull"),
+        "heavy_shot" => said!("shipwright.heavy_shot"),
+        "swift_rigging" => said!("shipwright.swift_rigging"),
+        "more_kegs" => said!("shipwright.more_kegs"),
+        other => Said::name(other.replace('_', " ")),
+    }
+}
+
+/// A battery's name by its key (the fort's three; the Drydock's targets).
+pub fn battery_name(key: &str) -> Said {
+    match key {
+        "west" => said!("hud.battery.west"),
+        "north" => said!("hud.battery.north"),
+        "gun_rock" => said!("drydock.battery.gun_rock"),
+        _ => said!("hud.battery.mortar"),
+    }
+}
+
+/// A ship's name to show: its own ("TS Restraint"), or what it is for the ships the rules name
+/// by number or role ("Gunboat 1", "Temperance convoy"). The game state keeps the English
+/// name; this is the line for it.
+pub fn ship_name(s: &pav_kit::naval::Vessel) -> Said {
+    let n = s.name.rsplit(' ').next().and_then(|n| n.parse::<u32>().ok()).unwrap_or(1);
+    match s.tag.as_str() {
+        "gunboat" => said!("hud.ship.gunboat", n = n),
+        "target" => said!("drydock.ship.target", n = n),
+        "convoy" if s.class == "merchant" => said!("hud.ship.convoy"),
+        "convoy" => said!("hud.ship.escort"),
+        _ => Said::name(s.name.clone()),
+    }
 }
 
 /// A kill happened (fights, assassinations): mission bookkeeping.

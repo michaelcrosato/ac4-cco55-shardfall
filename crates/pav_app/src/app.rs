@@ -45,6 +45,7 @@ pub fn run(settings: Settings) -> Result<()> {
 }
 
 /// In the browser the event loop runs from the page's animation frames; this returns at once.
+/// It polls only until the graphics are set up (`about_to_wait`).
 #[cfg(target_arch = "wasm32")]
 pub fn run(settings: Settings) -> Result<()> {
     use winit::platform::web::EventLoopExtWebSys;
@@ -184,18 +185,29 @@ pub struct App {
     game_ui: crate::arpg_items::GameUi,
     /// When the hero was last saved.
     last_save: Instant,
-    /// The gamepad's menu cursor (egui points) and the pointer events it makes this frame.
-    pad_cursor: Option<Vec2>,
+    /// Menus on the gamepad (`pav_ui::padnav`) and the pointer events it makes this frame.
+    padnav: pav_ui::padnav::PadNav,
     pad_events: Vec<egui::Event>,
-    pad_buttons: (bool, bool, bool),
+    /// The pause menu's page.
+    menu_page: crate::menu::Page,
+    /// The UI's zoom: the screen's own scale for a TV across the room, times the player's size.
+    ui_zoom: f32,
+    /// The controller's extras: rumble, the light bar, the adaptive triggers (`pad_fx`).
+    pad_fx: crate::pad_fx::PadFx,
+    /// A DualSense's motion aim in 52in1 (`motion`).
+    motion_aim: crate::motion::MotionAim,
+    /// Shout to roar in 52in1: a shout's press of War Cry's button (`voice`).
+    roar: crate::voice::Roar,
+    /// Same-screen co-op: local players on controllers of their own (`couch`).
+    couch: crate::couch::Couch,
     game_frame: Option<std::sync::Arc<pav_core::arpg::GameFrame>>,
     game_place: Option<pav_core::arpg::Place>,
     /// Phones and tablets: fingers, the on-screen controls and swipes (touch.rs).
     touch: crate::touch::Touch,
     /// The browser says this is a touch screen (or a finger has touched it).
     touch_screen: bool,
-    /// The egui style has the touch sizes.
-    touch_styled: bool,
+    /// The egui style applied: (touch sizes, a studio's desk sizes).
+    touch_styled: (bool, bool),
     /// Touch screens draw at most 60 frames a second: when the next one is due.
     next_draw: Instant,
     /// Auto-attack, graphics quality, tips seen (saved).
@@ -212,10 +224,60 @@ pub struct App {
     /// The game's own front end (title, menus, attract, HUD) when the start scene is a game
     /// with one and the app is not in developer mode.
     play: Option<play::PlayApp>,
+    /// The splash over the plaza when the game opens (no menu follows: the game and the
+    /// tools are places on the plaza, `pav_core::plaza`).
+    splash: Option<pav_ui::splash::Splash>,
+    /// Opening on the plaza: seconds left of the high view over it, and the play camera to
+    /// come down to.
+    opening: Option<(f32, CameraParams)>,
+    opened: bool,
+    /// The saved Shardfall hero (name, level) the plaza's rift offers, read when the plaza
+    /// shows (None inside: not read yet).
+    plaza_hero: Option<Option<(String, u32)>>,
+    /// The plaza's Language window.
+    language_open: bool,
+    /// A round on the AI Hub (the page was opened for a session): no splash or menus.
+    round: Option<crate::round::Round>,
+    /// When the round last ran (`tick_round`), and whether it lets the player steer.
+    round_at: Option<Instant>,
+    round_input: bool,
+    /// The player's 52in1 settings (volumes, vibration, the DualSense's extras), when the hub
+    /// runs the game: they apply on top of the game's own.
+    hub_settings: Option<crate::hub::Settings>,
+    /// A 52in1 session on a game on the hook that takes part in them (`session.rs`): the game's
+    /// front end shows only its HUD, and the hub's round replaces title, menus and attract.
+    session: Option<crate::session::HookRound>,
+    /// When the session last ran (`tick_session`).
+    session_at: Option<Instant>,
 }
 
 impl App {
-    fn new(settings: Settings) -> Self {
+    fn new(mut settings: Settings) -> Self {
+        // A hub session runs Shardfall's round (`round.rs`, `pav_core::arpg`) only when the page
+        // starts on Shardfall: a game on the hook (`pav_core::games`) never gets that path.
+        let hook_entry = pav_core::games::all()
+            .into_iter()
+            .find(|g| settings.scene == g.key || settings.scene.strip_prefix(g.key).is_some_and(|rest| rest.starts_with('/')));
+        let hook_game = hook_entry.map(|g| (g.key, g.front_end.map(|f| f().title)));
+        // A hub session on a hook game that takes part in sessions (`Entry::with_session`) plays
+        // the game's own session round (`session.rs`): no splash, title, menus, attract or kiosk.
+        let hook_session = crate::hub::active().then(|| hook_entry.and_then(|g| g.session)).flatten().map(|f| f());
+        if hook_session.is_some() {
+            settings.splash = false;
+            settings.kiosk = false;
+            settings.dev = false;
+        }
+        // That game's saves and storage keys carry its own name (`save::prefix`).
+        if let Some((key, title)) = &hook_game {
+            crate::save::set_game(key, title.as_deref().unwrap_or(key));
+        }
+        let in_round = crate::hub::active() && hook_game.is_none();
+        if in_round {
+            // A session opens straight into the round: the round's world replaces this one
+            // once the hub has said who plays.
+            settings.splash = false;
+            settings.scene = "empty".into();
+        }
         let scene_name = settings.scene.clone();
         let touch_screen = crate::platform::touch_screen();
         let mut app = Self {
@@ -231,7 +293,9 @@ impl App {
             app_settings: AppSettings {
                 vsync: settings.vsync,
                 smoothing: true,
-                show_stats: true,
+                // The frame-time readout is a diagnostic: on by default only natively (F1 turns
+                // it on in the browser); the AI Hub's screenshots never show it.
+                show_stats: cfg!(not(target_arch = "wasm32")),
                 show_guide: true,
                 aim_marker: true,
             },
@@ -275,14 +339,19 @@ impl App {
             arrival: None,
             game_ui: Default::default(),
             last_save: Instant::now(),
-            pad_cursor: None,
+            padnav: Default::default(),
             pad_events: Vec::new(),
-            pad_buttons: (false, false, false),
+            menu_page: Default::default(),
+            ui_zoom: 1.0,
+            pad_fx: Default::default(),
+            motion_aim: Default::default(),
+            roar: Default::default(),
+            couch: Default::default(),
             game_frame: None,
             game_place: None,
             touch: Default::default(),
             touch_screen,
-            touch_styled: false,
+            touch_styled: (false, false),
             next_draw: Instant::now(),
             prefs: crate::save::load_prefs(),
             scaler: Default::default(),
@@ -294,9 +363,38 @@ impl App {
             audio_resumed: false,
             init_started: false,
             fatal: None,
-            play: play::PlayApp::for_scene(&settings.scene, settings.dev, settings.kiosk),
+            play: play::PlayApp::for_scene(&settings.scene, settings.dev, settings.kiosk, hook_session.is_some()),
+            splash: settings.splash.then(pav_ui::splash::Splash::default),
+            opening: None,
+            opened: false,
+            plaza_hero: None,
+            language_open: false,
+            round: in_round.then(crate::round::Round::new),
+            round_at: None,
+            round_input: true,
+            hub_settings: crate::hub::settings(),
+            session: hook_session.map(crate::session::HookRound::new),
+            session_at: None,
             settings,
         };
+        if app.session.is_some() && app.play.is_none() {
+            // The session's round plays through the game's front end (`app/play.rs`).
+            log::warn!("this game takes part in sessions but has no front end: it plays this round as it does on its own");
+            app.session = None;
+        }
+        if in_round || app.session.is_some() {
+            app.show_boot = false;
+            app.app_settings.show_stats = false;
+        }
+        if app.splash.is_some() {
+            // The plain start opens on the plaza: the boot stages wait behind F3.
+            app.show_boot = false;
+        }
+        crate::lang::init(&app.settings.lang, &app.prefs);
+        crate::lang::install_fonts(&app.egui_ctx, &[]);
+        // The game's base style (sized for a TV, no selectable labels); touch screens and the
+        // studios switch to theirs each frame (`game_style`).
+        pav_ui::game_style(&app.egui_ctx, false, false);
         if touch_screen {
             // Phones: touch controls from the start, none of the desktop's diagnostics.
             app.input.last_device = Device::Touch;
@@ -311,6 +409,11 @@ impl App {
     fn on_touch(&mut self, t: &winit::event::Touch, event: &WindowEvent) {
         #[cfg(target_arch = "wasm32")]
         self.resume_audio();
+        if let Some(splash) = self.splash.as_mut().filter(|s| s.covering()) {
+            // A touch on the splash ends it.
+            splash.skip();
+            return;
+        }
         let Some(g) = &self.gfx else { return };
         let ppp = self.egui_ctx.zoom_factor() * g.window.scale_factor() as f32;
         let pos = egui::pos2(t.location.x as f32 / ppp, t.location.y as f32 / ppp);
@@ -320,8 +423,12 @@ impl App {
         let to_egui = match t.phase {
             P::Started => {
                 // (The root layer is everywhere; only windows and labels over the game count.)
-                let under = self.egui_ctx.layer_id_at(pos).filter(|l| *l != egui::LayerId::background()).map(|l| l.order);
-                self.touch.down(t.id, pos, under)
+                let under = self.egui_ctx.layer_id_at(pos).filter(|l| *l != egui::LayerId::background());
+                let to_egui = self.touch.down(t.id, pos, under);
+                if under.is_some() && pav_ui::padnav::slider_at(&self.egui_ctx, pos) {
+                    self.touch.on_slider(t.id);
+                }
+                to_egui
             }
             P::Moved => self.touch.moved(t.id, pos),
             P::Ended => self.touch.up(t.id, pos, false),
@@ -332,6 +439,11 @@ impl App {
                 st.on_window_event(&g.window, event);
             }
         }
+    }
+
+    /// The place on screen has a map: only a descent level does.
+    fn has_map(&self) -> bool {
+        self.game_frame.as_ref().is_some_and(|g| g.level.is_some())
     }
 
     /// A tap on the open game closes what is open over it, one thing at a time.
@@ -544,36 +656,40 @@ impl App {
     /// Whether the gamepad drives a menu cursor now (a game window or the pause menu is open).
     fn pad_ui_active(&self) -> bool {
         self.input.last_device == Device::Gamepad
-            && (self.menu_open || self.game_ui.any_open() || self.look_ui.open || self.guide.station || self.guide.field)
+            && (self.menu_open
+                || self.game_ui.any_open()
+                || self.look_ui.open
+                || self.guide.station
+                || self.guide.field
+                || self.language_open)
     }
 
-    /// Gamepad in menus: D-pad down opens the hero's panels (LB / RB switch them), B closes;
-    /// while a window is open the left stick (or D-pad) moves a cursor, A and X click left and
-    /// right, the right stick scrolls, and the game gets no pad input.
+    /// Gamepad in menus: D-pad down opens the hero's panels (L1 / R1 turn them), Circle goes
+    /// back; while a window is open the D-pad or the left stick moves between its items, Cross
+    /// and Square click them, Triangle is Shift, the right stick scrolls (`pav_ui::padnav`), and
+    /// the game gets no pad input.
     fn pad_menus(&mut self, dt: f32) {
-        use gilrs::Button as B;
+        use crate::input::PadButton as B;
         let taps = std::mem::take(&mut self.input.pad.taps);
         let game = self.game_frame.is_some();
         if self.input.last_device != Device::Gamepad {
-            self.pad_cursor = None;
+            self.pad_events.extend(self.padnav.release());
+            self.padnav.reset();
             return;
         }
         let ui = &mut self.game_ui;
-        if game && !self.menu_open && taps.contains(&B::DPadDown) && !ui.any_open() {
+        if game && !self.menu_open && taps.contains(&B::Down) && !ui.any_open() {
             ui.inventory = true;
             return;
         }
         if !self.pad_ui_active() {
-            self.pad_cursor = None;
-            if self.pad_buttons.2 {
-                self.pad_events.push(egui::Event::ModifiersChanged(Default::default()));
-            }
-            self.pad_buttons = (false, false, false);
+            self.pad_events.extend(self.padnav.release());
+            self.padnav.reset();
             return;
         }
         let ui = &mut self.game_ui;
-        // Switch between the hero's panels.
-        let cycle = taps.contains(&B::RightTrigger) as i32 - taps.contains(&B::LeftTrigger) as i32;
+        // Turn between the hero's panels.
+        let cycle = taps.contains(&B::R1) as i32 - taps.contains(&B::L1) as i32;
         if cycle != 0 && game && !self.menu_open {
             let now = [ui.inventory, ui.character, ui.skills, ui.tree.open].iter().position(|x| *x).unwrap_or(0) as i32;
             let next = (now + cycle).rem_euclid(4);
@@ -582,56 +698,36 @@ impl App {
             ui.skills = next == 2;
             ui.tree.open = next == 3;
         }
-        if taps.contains(&B::East) {
-            if ui.any_open() {
-                ui.close_all();
-            } else if self.look_ui.open && !self.menu_open {
-                self.look_ui.open = false;
-                self.look_ui.save_if_dirty(true);
-            } else if (self.guide.station || self.guide.field) && !self.menu_open {
-                self.guide.station = false;
-                self.guide.field = false;
-            } else {
-                self.set_menu(false);
-            }
+        if taps.contains(&B::Circle) {
+            self.back();
         }
-        // The cursor.
-        let screen = self.egui_ctx.content_rect();
-        let mut p = self.pad_cursor.unwrap_or(Vec2::new(screen.center().x, screen.center().y));
-        let stick = self.input.pad.left;
-        let speed = 260.0 + 900.0 * stick.length().powi(2);
-        p += Vec2::new(stick.x, -stick.y) * speed * dt;
-        for (b, d) in [(B::DPadLeft, Vec2::NEG_X), (B::DPadRight, Vec2::X), (B::DPadUp, Vec2::NEG_Y), (B::DPadDown, Vec2::Y)] {
-            if taps.contains(&b) {
-                p += d * 40.0;
-            }
-        }
-        p = p.clamp(Vec2::new(screen.min.x, screen.min.y), Vec2::new(screen.max.x - 2.0, screen.max.y - 2.0));
-        let pos = egui::pos2(p.x, p.y);
-        self.pad_events.push(egui::Event::PointerMoved(pos));
-        let (a, x) = (self.input.pad.a_held, self.input.pad.x_held);
-        let modifiers = egui::Modifiers { shift: self.input.pad.y_held, ..Default::default() };
-        if self.input.pad.y_held != self.pad_buttons.2 {
-            self.pad_events.push(egui::Event::ModifiersChanged(modifiers));
-        }
-        for (now, was, button) in
-            [(a, self.pad_buttons.0, egui::PointerButton::Primary), (x, self.pad_buttons.1, egui::PointerButton::Secondary)]
-        {
-            if now != was {
-                self.pad_events.push(egui::Event::PointerButton { pos, button, pressed: now, modifiers });
-            }
-        }
-        self.pad_buttons = (a, x, self.input.pad.y_held);
-        let scroll = self.input.pad.right.y;
-        if scroll.abs() > 0.1 {
-            self.pad_events.push(egui::Event::MouseWheel {
-                unit: egui::MouseWheelUnit::Point,
-                phase: egui::TouchPhase::Move,
-                delta: egui::vec2(0.0, scroll * 900.0 * dt),
-                modifiers: Default::default(),
-            });
-        }
-        self.pad_cursor = Some(p);
+        let dirs: Vec<pav_ui::padnav::Dir> = taps
+            .iter()
+            .filter_map(|b| match b {
+                B::Up => Some(pav_ui::padnav::Dir::Up),
+                B::Down => Some(pav_ui::padnav::Dir::Down),
+                B::Left => Some(pav_ui::padnav::Dir::Left),
+                B::Right => Some(pav_ui::padnav::Dir::Right),
+                _ => None,
+            })
+            .collect();
+        let pad = &self.input.pad;
+        let input = pav_ui::padnav::PadIn {
+            taps: dirs,
+            stick: pad.left,
+            scroll: pad.right.y,
+            // (A press shorter than a frame counts as held for that frame, as keys do: a quick
+            // tap on a slow TV frame still clicks.)
+            cross: pad.cross_held || taps.contains(&B::Cross),
+            square: pad.square_held || taps.contains(&B::Square),
+            triangle: pad.triangle_held,
+            dt,
+        };
+        // The pad starts from the item the mouse was on (hover moves the focus).
+        let ppp = self.egui_ctx.zoom_factor() * self.gfx.as_ref().map_or(1.0, |g| g.window.scale_factor() as f32);
+        let mouse = self.input.mouse_active.then(|| egui::pos2(self.input.cursor.x / ppp, self.input.cursor.y / ppp));
+        let events = self.padnav.frame(&self.egui_ctx, &input, mouse);
+        self.pad_events.extend(events);
         // Menus have the pad: nothing reaches the game.
         let pad = &mut self.input.pad;
         pad.left = Vec2::ZERO;
@@ -639,6 +735,27 @@ impl App {
         pad.held = 0;
         pad.zoom = 0.0;
         pad.rotate = 0.0;
+    }
+
+    /// Circle or Esc: back a page in the pause menu, or close what is open.
+    fn back(&mut self) {
+        let ui = &mut self.game_ui;
+        if self.menu_open && self.menu_page != crate::menu::Page::Main {
+            self.menu_page = crate::menu::Page::Main;
+        } else if ui.any_open() && !self.menu_open {
+            // (What is on top first: the skill chooser, a mastery's options.)
+            ui.back();
+        } else if self.look_ui.open && !self.menu_open {
+            self.look_ui.open = false;
+            self.look_ui.save_if_dirty(true);
+        } else if (self.guide.station || self.guide.field) && !self.menu_open {
+            self.guide.station = false;
+            self.guide.field = false;
+        } else if self.language_open && !self.menu_open {
+            self.language_open = false;
+        } else {
+            self.set_menu(false);
+        }
     }
 
     fn toast(&mut self, msg: impl Into<String>) {
@@ -771,7 +888,12 @@ impl App {
 
     fn set_menu(&mut self, open: bool) {
         let Some(host) = &self.host else { return };
+        if open && self.round.is_some() {
+            // In a round the hub runs the session: no pause, title screen or quitting.
+            return;
+        }
         if open && !self.menu_open {
+            self.menu_page = crate::menu::Page::Main;
             self.paused_before_menu = host.control().paused;
             host.set_control(|c| c.paused = true);
         } else if !open && self.menu_open {
@@ -860,7 +982,9 @@ impl App {
                     return;
                 }
                 KeyCode::KeyM => {
-                    ui.map = !ui.map;
+                    if self.game_frame.as_ref().is_some_and(|g| g.level.is_some()) {
+                        ui.map = !ui.map;
+                    }
                     return;
                 }
                 KeyCode::KeyT => {
@@ -871,17 +995,15 @@ impl App {
                     return;
                 }
                 KeyCode::Escape if ui.any_open() => {
-                    ui.close_all();
+                    ui.back();
                     return;
                 }
                 _ => {}
             }
         }
         match code {
-            KeyCode::Escape => {
-                let open = !self.menu_open;
-                self.set_menu(open);
-            }
+            KeyCode::Escape if self.menu_open => self.back(),
+            KeyCode::Escape => self.set_menu(true),
             KeyCode::F1 => self.panel.open = !self.panel.open,
             // How the room you are in works (outside the rooms: the field guide).
             KeyCode::KeyH if !self.input.game => {
@@ -952,6 +1074,25 @@ impl App {
         }
     }
 
+    /// The round's logic (`round_frame`): the hub's events, the player's input out, the world's
+    /// ticks, reports. It runs every frame and, in the browser, every 50 ms between frames too
+    /// (`about_to_wait`), so drawing that falls behind (a software GPU: the hub's test machine)
+    /// slows neither the round nor its traffic. Returns whether the player may steer.
+    fn tick_round(&mut self) -> bool {
+        let Some(host) = &self.host else { return true };
+        if self.round.is_none() {
+            return true;
+        }
+        let now = Instant::now();
+        let dt = self.round_at.map_or(0.0, |t| (now - t).as_secs_f32()).min(0.25);
+        self.round_at = Some(now);
+        host.pump();
+        let (_, curr, _, _) = host.frames();
+        self.round_input =
+            round_frame(&mut self.round, host, &mut self.audio_settings, self.audio.as_ref(), &mut self.scene_name, &curr, dt);
+        self.round_input
+    }
+
     fn frame(&mut self) {
         if self.gfx.is_none() || self.host.is_none() {
             return;
@@ -970,8 +1111,28 @@ impl App {
             }
             self.next_draw = if now > self.next_draw + step { now + step } else { self.next_draw + step };
         }
+        if let Some(r) = self.round.as_mut().filter(|r| r.fonts_due) {
+            r.fonts_due = false;
+            let names: Vec<String> = r.info.iter().flat_map(|i| i.players.iter().map(|p| p.name.clone())).collect();
+            crate::lang::install_fonts(&self.egui_ctx, &names);
+        }
+        if self.round.as_ref().is_some_and(|r| r.idle()) {
+            // A round before its start: the hub's card covers the game, so the frame is only
+            // cleared (a browser that sees nothing drawn may stop asking for frames), leaving the
+            // machine to copies still loading: the hub's test runs up to four on one. The hub is
+            // heard every frame.
+            self.last = Instant::now();
+            self.tick_round();
+            if let Some(g) = &mut self.gfx {
+                g.clear_frame();
+            }
+            return;
+        }
         let now = Instant::now();
-        let dt = (now - self.last).as_secs_f32().min(0.1);
+        // The splash and the opening view keep the clock's time, however slow the frames (a
+        // software GPU takes a second or more a frame); the game's own motion is capped.
+        let wall = (now - self.last).as_secs_f32().min(2.0);
+        let dt = wall.min(0.1);
         self.last = now;
         self.fps.frames += 1;
         let since = self.fps.since.elapsed().as_secs_f32();
@@ -982,14 +1143,38 @@ impl App {
             self.fps.since = now;
         }
 
+        if crate::hub::settings_changed() {
+            self.hub_settings = crate::hub::settings();
+        }
+        // Shout to roar (voice.rs): the page listens while it is on and the player is in
+        // Shardfall with a hero (the plaza, the studios and the pavilion's rooms keep the
+        // microphone closed), and what it heard is taken every frame (a shout while the player
+        // can't play goes unused).
+        let shouted = {
+            let (hub, pref) = (self.hub_settings.as_ref(), self.prefs.shout_roar);
+            let in_game = self.game_frame.as_ref().is_some_and(|g| g.hero.is_some());
+            crate::voice::take_shout(crate::voice::on(hub, pref) && in_game) && crate::voice::listening(hub, pref)
+        };
         // Devices.
-        self.input.poll_gamepad();
+        let extra = crate::pad_fx::read_extra();
+        self.input.poll_gamepad(&extra);
         if self.input.pad.start_pressed {
             let open = !self.menu_open;
             self.set_menu(open);
         }
-        if self.input.pad.map_pressed {
+        // The map: D-pad left or the touchpad's press (in a menu the D-pad moves between items).
+        if self.input.pad.map_pressed && !self.pad_ui_active() && self.has_map() {
             self.game_ui.map = !self.game_ui.map;
+        }
+        // A swipe on the touchpad turns the hero's panels, as L1 / R1 do.
+        if extra.swipe != 0 && self.game_ui.any_open() && !self.menu_open {
+            let ui = &mut self.game_ui;
+            let now = [ui.inventory, ui.character, ui.skills, ui.tree.open].iter().position(|x| *x).unwrap_or(0) as i32;
+            let next = (now + extra.swipe).rem_euclid(4);
+            ui.inventory = next == 0;
+            ui.character = next == 1;
+            ui.skills = next == 2;
+            ui.tree.open = next == 3;
         }
         self.pad_menus(dt);
         let pad = self.input.last_device == Device::Gamepad;
@@ -998,6 +1183,8 @@ impl App {
         self.rig.params.yaw = (self.rig.params.yaw + self.input.pad.rotate * 90.0 * dt + 540.0).rem_euclid(360.0) - 180.0;
         self.rig.params.distance = (self.rig.params.distance * (1.0 + self.input.pad.zoom * dt)).clamp(2.0, 120.0);
 
+        // The round hears the hub and runs every frame, whether or not the player may steer.
+        let round_input = self.tick_round();
         let host = self.host.as_ref().unwrap();
         host.pump();
         #[cfg(not(target_arch = "wasm32"))]
@@ -1008,7 +1195,7 @@ impl App {
             }
         }
         let ui_wants_keys = self.egui_ctx.egui_wants_keyboard_input();
-        let game_input = !self.menu_open && !ui_wants_keys;
+        let game_input = !self.menu_open && !ui_wants_keys && !self.splash.as_ref().is_some_and(|s| s.covering());
         let rewinding = game_input && self.studio_mode == StudioMode::World && self.input.rewind_held();
         host.set_control(|c| c.rewinding = rewinding);
 
@@ -1020,6 +1207,7 @@ impl App {
             || prev.studio_mode() != studio_mode
             || prev.live_edit_ticket != curr.live_edit_ticket;
         let game_input = game_input && !studio_active;
+        let game_input = game_input && round_input;
         if studio_mode != self.studio_mode {
             let keep_object_redo = studio_mode == StudioMode::World && self.asset_ui.open && self.asset_ui.creation_removed();
             let keep_creature_redo =
@@ -1129,6 +1317,11 @@ impl App {
                 self.game_ui.close_all();
                 self.game_place = None;
             }
+            // Only a descent level has a map: anywhere else the big map stays shut, so it doesn't
+            // open by itself on the next level.
+            if !self.has_map() {
+                self.game_ui.map = false;
+            }
             if let Some(g) = &curr.game {
                 if self.game_place != Some(g.place) {
                     self.game_place = Some(g.place);
@@ -1155,6 +1348,16 @@ impl App {
         let feet = player.and_then(|p| p.puppet.as_ref().map(|pp| p.pos - Vec3::Y * pp.feet_offset)).unwrap_or(focus);
         let facing = player.and_then(|p| p.puppet.as_ref().map(|pp| pp.state.facing)).unwrap_or(0.0);
 
+        // Same-screen co-op: other controllers join, play and leave (never in a 52in1 round,
+        // whose modes are the hub's).
+        if self.round.is_none() {
+            let allowed = game_input && curr.game.as_ref().is_some_and(|g| g.moment.is_none());
+            let said = self.couch.frame(&self.input.extra_pads, curr.game.as_deref(), host, &self.rig, dt, allowed);
+            self.input.couch_pads = self.couch.players.iter().map(|p| p.pad).collect();
+            if let Some(m) = said.into_iter().last() {
+                self.toast = Some((m, Instant::now()));
+            }
+        }
         // Game input -> the simulation thread.
         let (w, h) = self.gfx.as_ref().unwrap().size();
         let size = Vec2::new(w as f32, h as f32);
@@ -1171,12 +1374,28 @@ impl App {
         if game_input {
             held |= intent.held;
             pressed |= intent.pressed;
+            // A touch screen's assist in a shooter (the blaster rooms): it fires by itself at the
+            // foes in reach while the thumb steers, as auto-attack does in Shardfall (Settings'
+            // auto-attack); with none near it holds fire.
+            let blaster = self.sim_config.bombs.weapon == pav_core::character::Weapon::Blaster;
+            if self.input.last_device == Device::Touch
+                && blaster
+                && curr.game.is_none()
+                && self.prefs.auto_attack
+                && curr.hud.foe_near
+            {
+                held |= pav_core::input::buttons::USE;
+            }
         }
+        // A plaza station used this frame (interact here, or its button below).
+        let mut station = None;
         if pressed & pav_core::input::buttons::INTERACT != 0 {
             if let Some(g) = &curr.game {
                 if let Some(c) = self.game_ui.interact(g) {
                     host.shared.command(c);
                 }
+            } else if game_input {
+                station = curr.hud.plaza.and_then(|p| p.near).and_then(|i| pav_core::plaza::STATIONS.get(i)).map(|s| s.key);
             }
         }
         if pressed != 0 && self.input.last_device == Device::Gamepad {
@@ -1192,29 +1411,91 @@ impl App {
             held &= !pav_core::input::buttons::PRIMARY;
             pressed &= !pav_core::input::buttons::PRIMARY;
         }
+        // A shout presses War Cry's button for a frame, when it is on the bar and ready; "Roar!"
+        // once it goes off.
+        let hero = curr.game.as_ref().and_then(|g| g.hero.as_ref());
+        let (roar, roared) = self.roar.step(shouted && game_input, hero, dt);
+        pressed |= roar;
+        if roared {
+            crate::voice::roared();
+            self.toast = Some((pav_core::t!("hud.roar"), Instant::now()));
+        }
+        // A DualSense in 52in1 with Motion aim on: the gyro is read every frame (while the game
+        // reads it the hub leaves the right stick alone), and its turns add to the pad's aim.
+        let motion = crate::motion::on(self.hub_settings.as_ref(), self.prefs.motion_aim);
+        let gyro = if motion { crate::motion::read_gyro_y() } else { 0.0 };
         let aim = match self.input.last_device {
             Device::KeyboardMouse => self.rig.ground_point(self.input.cursor, size, feet.y),
             Device::Gamepad => {
                 let r = self.input.pad.right;
-                if r.length() > 0.2 {
+                let mut aim = if r.length() > 0.2 {
                     let d = self.rig.relative_move(r);
-                    Some(feet + Vec3::new(d.x, 0.0, d.y) * self.sim_config.bombs.throw_range * r.length().min(1.0))
+                    feet + Vec3::new(d.x, 0.0, d.y) * self.sim_config.bombs.throw_range * r.length().min(1.0)
                 } else {
-                    Some(feet + Vec3::new(facing.sin(), 0.0, facing.cos()) * 4.0)
+                    feet + Vec3::new(facing.sin(), 0.0, facing.cos()) * 4.0
+                };
+                if !motion {
+                    self.motion_aim.reset();
+                } else if game_input {
+                    let stick = (r.length() > 0.2).then(|| {
+                        let d = self.rig.relative_move(r);
+                        d.x.atan2(d.y)
+                    });
+                    use pav_core::input::buttons as b;
+                    let skills = b::PRIMARY | b::SECONDARY | b::SKILL3 | b::SKILL4 | b::SKILL5 | b::SKILL6 | b::USE;
+                    let f = crate::motion::Frame {
+                        stick,
+                        facing,
+                        turn: crate::motion::turn(gyro, wall, self.prefs.motion_sensitivity.factor()),
+                        turning: gyro.abs() >= crate::motion::STILL,
+                        busy: held & skills != 0,
+                        secs: wall,
+                    };
+                    if let Some(yaw) = self.motion_aim.step(f) {
+                        // Motion turns the aim; it reaches as far as it would have.
+                        let reach = Vec3::new(aim.x - feet.x, 0.0, aim.z - feet.z).length();
+                        aim = feet + Vec3::new(yaw.sin(), 0.0, yaw.cos()) * reach;
+                    }
                 }
+                Some(aim)
             }
             Device::Touch => intent.aim.or(Some(feet + Vec3::new(facing.sin(), 0.0, facing.cos()) * 4.0)),
         };
+        if self.input.last_device != Device::Gamepad {
+            self.motion_aim.reset();
+        }
         {
             let mut i = host.shared.input.lock().unwrap();
             if game_input {
-                let axis = (self.input.move_axis() + intent.move_axis).clamp_length_max(1.0);
+                let mut axis = (self.input.move_axis() + intent.move_axis).clamp_length_max(1.0);
+                // A touch screen's assist at the wheel: steering is enough, the car keeps its
+                // throttle full (and its gearbox shifts by itself, as on every device).
+                if self.input.last_device == Device::Touch && driving_car(&curr) && axis.length() > 0.15 {
+                    axis = axis.normalize();
+                }
                 i.move_dir = match intent.move_world {
                     // Auto-attack stepping in to a foe (only while the stick is still).
                     Some(m) if axis == Vec2::ZERO => m,
                     _ => self.rig.relative_move(axis),
                 };
                 i.held = held;
+                // At the wheel on a pad, the triggers are the pedals: R2 the throttle as far as
+                // it is pulled (the stick steers, or straight on), L2 the brake. The stick alone
+                // still drives as before.
+                if let Some(fwd) = car_forward(&curr).filter(|_| self.input.last_device == Device::Gamepad) {
+                    let pad = &self.input.pad;
+                    // (Past the car's own dead zone, 0.1, and never less than the stick asks: a
+                    // finger resting on R2 doesn't hold back a pushed stick.)
+                    if pad.r2 > 0.1 {
+                        let dir = if axis.length() > 0.2 { self.rig.relative_move(axis).normalize_or(fwd) } else { fwd };
+                        i.move_dir = dir * pad.r2.max(axis.length()).min(1.0);
+                    }
+                    if pad.l2 > 0.3 {
+                        i.held |= pav_core::input::buttons::CROUCH;
+                    }
+                    // (R2 and L2 are the bomb and slow walk on foot: not at the wheel.)
+                    i.held &= !(pav_core::input::buttons::USE | pav_core::input::buttons::FOCUS);
+                }
                 i.pressed |= pressed;
                 i.aim = aim;
                 if let Some(t) = self.latency.pending.take() {
@@ -1225,6 +1506,39 @@ impl App {
             }
         }
 
+        if self.splash.is_some() && self.opening.is_none() && curr.hud.plaza.is_some() && !self.opened {
+            // Opening on the plaza: the camera starts high over it (every station in view) and
+            // comes down to the player as the splash fades.
+            self.opened = true;
+            let play = self.rig.params.clone();
+            let p = &mut self.rig.params;
+            p.tilt = 70.0;
+            p.distance = 44.0;
+            p.ortho = false;
+            self.rig.snap(focus);
+            self.opening = Some((3.2, play));
+        }
+        if let Some((left, play)) = self.opening.as_mut() {
+            *left -= wall;
+            let moving = game_input && self.input.move_axis() != Vec2::ZERO;
+            if *left <= 0.0 || moving {
+                let play = play.clone();
+                self.opening = None;
+                // Frames too slow to show a glide (a software GPU) cut straight down.
+                if wall < 0.2 {
+                    self.rig.blend_from_current(if moving { 0.8 } else { 2.4 });
+                }
+                self.rig.params = play;
+            }
+        }
+        if self.splash.as_ref().is_some_and(|s| s.done()) {
+            self.splash = None;
+        }
+        // Same-screen co-op keeps the whole party in view.
+        let focus = match &curr.game {
+            Some(g) if self.round.is_none() => self.couch.camera(g, focus, &mut self.rig),
+            _ => focus,
+        };
         self.rig.update(focus, dt);
         self.builder.now = self.started.elapsed().as_secs_f64();
         let events: Vec<_> = std::mem::take(&mut *host.shared.events.lock().unwrap());
@@ -1243,13 +1557,60 @@ impl App {
                 if matches!(e, pav_core::SimEvent::Step { .. }) && !self.audio_settings.footsteps {
                     continue;
                 }
-                a.play_event(e, &l, self.audio_settings.sfx);
+                // The player's 52in1 effects volume multiplies the game's own.
+                let effects = self.prefs.effects * self.hub_settings.as_ref().map_or(1.0, |h| h.effects.clamp(0.0, 1.0));
+                a.play_event(e, &l, self.audio_settings.sfx * effects);
+            }
+        }
+        // The controller's extras: rumble, the light bar, R2's feel.
+        {
+            let menus = self.menu_open || self.pad_ui_active();
+            let hub = self.hub_settings.as_ref();
+            let speaker = if crate::pad_fx::speaker_on(hub, self.prefs.pad_speaker) {
+                self.prefs.effects * hub.map_or(1.0, |h| h.effects.clamp(0.0, 1.0))
+            } else {
+                0.0
+            };
+            let now = crate::pad_fx::Now {
+                game: curr.game.as_deref(),
+                events: &events,
+                hero: curr.game.is_some().then_some(feet),
+                pad: self.input.last_device == Device::Gamepad,
+                vibration: self.prefs.vibration,
+                hub: self.hub_settings.as_ref(),
+                menus,
+                gear: curr.hud.drive.map(|d| d.gear),
+                dt,
+                speaker,
+            };
+            self.pad_fx.update(now, self.input.gilrs.as_mut());
+            if self.round.as_ref().is_some_and(|r| r.ended()) {
+                // The round is over: the light bar and the trigger go back to the hub.
+                self.pad_fx.release();
             }
         }
         // The look layer (Look & Filters) over the scene's own settings.
         let mut view = self.view.clone();
         self.look_ui.apply(&mut view);
-        self.prefs.quality.trim(self.touch_screen, &mut view);
+        // A round on a software GPU (the hub's test runs up to four copies on SwiftShader): the
+        // lightest drawing, so every copy keeps up with the round. Real GPUs draw as chosen.
+        let software = self.round.is_some()
+            && self.gfx.as_ref().is_some_and(|g| g.adapter.get_info().device_type == pav_render::wgpu::DeviceType::Cpu);
+        let quality = if software { crate::quality::Quality::Low } else { self.prefs.quality };
+        quality.trim(self.touch_screen, &mut view);
+        // A low camera zoomed far out comes in to stay inside the fog (and the loaded world).
+        self.rig.max_reach = view.camera_reach();
+        // Ghosts: the other players' heroes, drawn here and nowhere in this world.
+        let ghosts = self.round.as_ref().map(|r| r.ghost_objects(&curr)).unwrap_or_default();
+        let (prev, curr) = if ghosts.is_empty() {
+            (prev, curr)
+        } else {
+            let mut p = (*prev).clone();
+            let mut c = (*curr).clone();
+            p.objects.extend(ghosts.iter().cloned());
+            c.objects.extend(ghosts);
+            (std::sync::Arc::new(p), std::sync::Arc::new(c))
+        };
         let mut scene = self.builder.build(&prev, &curr, alpha, &self.rig, w as f32 / h.max(1) as f32, &view, focus);
         // Arriving somewhere new: the screen opens with the chosen transition, on the player.
         if let Some(t0) = self.arrival {
@@ -1320,8 +1681,13 @@ impl App {
         let crash = host.shared.crashed.lock().unwrap().clone();
         self.panel.record_timing(dt * 1000.0, stats.tick_ms);
         let gfx = self.gfx.as_mut().unwrap();
-        let (render_scale, lights) =
-            self.scaler.update(self.prefs.quality, self.touch_screen, dt * 1000.0, gfx.size(), gfx.window.scale_factor() as f32);
+        let (mut render_scale, mut lights) =
+            self.scaler.update(quality, self.touch_screen, dt * 1000.0, gfx.size(), gfx.window.scale_factor() as f32);
+        if software {
+            let pixels = (gfx.size().0 as f32 * gfx.size().1 as f32).max(1.0);
+            render_scale = render_scale.min((0.12e6 / pixels).sqrt()).max(0.2);
+            lights = 0;
+        }
         gfx.renderer.render_scale = render_scale;
         gfx.renderer.max_shadow_lights = lights;
         let info = ui::OverlayInfo {
@@ -1347,13 +1713,27 @@ impl App {
         }
         let toast = self.toast.as_ref().filter(|(_, t)| t.elapsed().as_secs_f32() < 3.0).map(|(m, _)| m.clone());
         let card_visible = !studio_active && self.hud.card_visible();
-        let guide_visible =
-            !studio_active && self.app_settings.show_guide && self.started.elapsed().as_secs_f32() < 25.0 && !card_visible;
+        // (Not in a 52in1 round: the hub's card has said how to play, and a moment's fresh page
+        // lasts about as long as the guide would, covering the life orb throughout.)
+        let guide_visible = !studio_active
+            && self.app_settings.show_guide
+            && self.round.is_none()
+            && self.started.elapsed().as_secs_f32() < 25.0
+            && !card_visible;
         let device = self.input.last_device;
         let touch_ui = device == Device::Touch;
-        if touch_ui != self.touch_styled {
-            self.touch_styled = touch_ui;
-            ui::touch_style(&self.egui_ctx, touch_ui);
+        pav_ui::controls::set_current(device, self.prefs.pad_style);
+        // Ten feet from a TV: the UI grows with the screen (the studios keep a desk's size).
+        let studio_open = studio_active || self.animation_ui.open || self.asset_ui.open || self.creature_ui.open;
+        let logical_h = h as f32 / gfx.window.scale_factor() as f32;
+        let zoom = if studio_open { 1.0 } else { pav_ui::ten_foot_zoom(logical_h, self.prefs.ui_size, touch_ui) };
+        if (zoom - self.ui_zoom).abs() > 0.005 {
+            self.ui_zoom = zoom;
+            self.egui_ctx.set_zoom_factor(zoom);
+        }
+        if (touch_ui, studio_open) != self.touch_styled {
+            self.touch_styled = (touch_ui, studio_open);
+            pav_ui::game_style(&self.egui_ctx, touch_ui, studio_open);
         }
         self.game_ui.touch = touch_ui;
         self.game_ui.tree.touch = touch_ui;
@@ -1366,7 +1746,19 @@ impl App {
         let state = self.egui_state.as_mut().unwrap();
         let mut raw = state.take(&gfx.window);
         raw.events.append(&mut self.pad_events);
-        let pad_cursor = self.pad_cursor;
+        // A pad in use is the player at this window, whether or not the system (or the page
+        // around 52in1's frame) gave it keyboard focus: a slider the D-pad moves needs egui to
+        // count the window as focused.
+        if self.input.last_device == Device::Gamepad {
+            raw.focused = true;
+        }
+        let padnav = &self.padnav;
+        let couch = &self.couch;
+        let couch_allowed = self.round.is_none() && !self.menu_open;
+        let pad_style = self.prefs.pad_style;
+        let mut menu_page = self.menu_page;
+        let in_hub = self.hub_settings.is_some();
+        let hub_settings = self.hub_settings.as_ref();
         let mut show_boot = self.show_boot;
         let menu_open = self.menu_open;
         let scene_name = self.scene_name.clone();
@@ -1418,10 +1810,36 @@ impl App {
         let guide = &mut self.guide;
         let mut guide_out = Vec::new();
         let mut game_cmds = Vec::new();
+        // The plaza: its names, welcome and the card of the station the player is at; the rift
+        // offers the saved hero (read once a visit).
+        if curr.hud.plaza.is_none() {
+            self.plaza_hero = None;
+        } else if self.plaza_hero.is_none() {
+            self.plaza_hero = Some(crate::save::load().map(|(hero, _)| (hero.name.clone(), hero.level)));
+        }
+        let plaza_covered =
+            menu_open || studio_active || animation_ui.open || asset_ui.open || creature_ui.open || self.language_open;
+        let plaza_view = curr.hud.plaza.map(|hud| pav_ui::plaza::View {
+            hud,
+            device,
+            hero: self.plaza_hero.clone().flatten(),
+            covered: plaza_covered,
+        });
+        let language_open = &mut self.language_open;
+        let languages = pav_ui::plaza::Languages {
+            choices: if *language_open && crate::lang::menu_shown() { pav_core::lines::available() } else { Vec::new() },
+            current: pav_core::lines::language(),
+        };
+        let mut language_pick = None;
+        let splash = &mut self.splash;
+        let round = &self.round;
         let out = self.egui_ctx.run_ui(raw, |ui| {
             let ctx = ui.ctx().clone();
             if let Some(c) = &info.crash {
                 ui::crash_banner(ui, c);
+            }
+            if let Some(sp) = splash.as_mut() {
+                sp.ui(&ctx, wall);
             }
             panel_actions = panel.ui(ui, &mut root, &mut ctl, &stats);
             let free = ui.available_rect_before_wrap();
@@ -1430,14 +1848,24 @@ impl App {
                 ui::stats_panel(&ctx, &info, free, touch_ui);
             }
             if guide_visible && !menu_open && !touch_ui {
-                ui::guide_panel(&ctx, device, game_frame.is_some());
+                ui::guide_panel(&ctx, device, game_frame.is_some(), pad_style);
             }
             if let Some(g) = &game_frame {
                 let proj = crate::arpg_ui::Projector { vp: view_proj, size: ctx.content_rect().size() };
                 crate::arpg_ui::hud(&ctx, g, &proj, device, game_ui.map, &mut touch.swipes);
+                couch.hud(&ctx, g, &proj, pad_style, couch_allowed && g.moment.is_none());
                 if !menu_open {
                     game_cmds = game_ui.ui(&ctx, g, &proj);
                 }
+            }
+            if let Some(v) = &plaza_view {
+                let proj = crate::arpg_ui::Projector { vp: view_proj, size: ctx.content_rect().size() };
+                if let Some(key) = pav_ui::plaza::draw(&ctx, v, &proj) {
+                    station = Some(key);
+                }
+            }
+            if *language_open {
+                language_pick = pav_ui::plaza::language_window(&ctx, language_open, &languages);
             }
             if touch_ui {
                 let map_hidden = touch.swipes.is_gone(egui::Id::new("minimap"), 0);
@@ -1455,18 +1883,15 @@ impl App {
                 crate::guide_ui::pad_note(&ctx, hud_ctx.hud, hud_ctx.tick, hud_ctx.dt, touch_ui.then_some(&mut touch.swipes));
             }
             crate::hud::course_hud(&ctx, &hud_ctx);
-            crate::hud::game_lines(&ctx, hud_ctx.hud);
-            if let Some(p) = pad_cursor {
-                // The gamepad's menu cursor, above everything.
-                let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("pad_cursor")));
-                let tip = egui::Pos2::new(p.x, p.y);
-                let pts = vec![tip, tip + egui::vec2(0.0, 22.0), tip + egui::vec2(6.0, 16.5), tip + egui::vec2(15.0, 16.0)];
-                painter.add(egui::Shape::convex_polygon(
-                    pts,
-                    egui::Color32::from_rgb(255, 225, 150),
-                    egui::Stroke::new(1.5, egui::Color32::BLACK),
-                ));
+            pav_ui::game_lines(&ctx, hud_ctx.hud);
+            if let Some(d) = hud_ctx.hud.drive.as_ref().filter(|_| !menu_open) {
+                pav_ui::drive::gear(&ctx, d, touch_ui);
             }
+            if let Some(r) = round {
+                r.overlay(&ctx, &curr, view_proj);
+            }
+            // The pad's place in a menu: a ring round the item, over everything.
+            padnav.draw(&ctx, ctx.input(|i| i.time));
             physics.ui(&ctx, &hud_ctx, stats.tps, stats.tick_ms);
             crate::hud::hit_flash(&ctx, hud_ctx.hud.invuln);
             feel.ui(
@@ -1529,13 +1954,19 @@ impl App {
             guide_out.extend(guide.field_guide(&ctx, &hud.entries));
             if menu_open {
                 let difficulty = game_frame.is_some().then_some(&mut root.sim.difficulty);
-                menu_action = if touch_ui {
-                    let show_fps = &mut root.app.show_stats;
-                    let m = ui::TouchMenu { prefs: &mut prefs, show_fps, difficulty, portal, scale: render_scale };
-                    ui::touch_menu(&ctx, &scene_name, m)
-                } else {
-                    ui::pause_menu(&ctx, device, &scene_name, difficulty)
+                let m = crate::menu::Menu {
+                    page: &mut menu_page,
+                    prefs: &mut prefs,
+                    show_fps: &mut root.app.show_stats,
+                    difficulty,
+                    portal,
+                    scale: render_scale,
+                    device,
+                    scene: &scene_name,
+                    in_hub,
+                    hub: hub_settings,
                 };
+                menu_action = crate::menu::menu(&ctx, m);
             }
             if let Some(t) = &toast {
                 if touch_ui {
@@ -1544,19 +1975,12 @@ impl App {
                     ui::toast(&ctx, t);
                 }
             }
-            if !touch_ui {
-                const GAME_KEYS: &str =
-                    "Esc menu · I inventory · P passives · C character · K skills · T town · G use · Space dodge · 1 potion";
-                ui::hint_bar(
-                    &ctx,
-                    match (device, game_frame.is_some()) {
-                        (Device::Gamepad, _) => "Start: menu",
-                        (_, true) => GAME_KEYS,
-                        _ => "Esc menu · F1 tuning · F2 rooms · F12 screenshot",
-                    },
-                );
+            if !touch_ui && !menu_open {
+                let map = game_frame.as_ref().is_some_and(|g| g.level.is_some());
+                ui::hint_bar(&ctx, &hint_prompts(device, game_frame.is_some(), map), pad_style, game_frame.is_some());
             }
         });
+        self.menu_page = menu_page;
         if prefs != self.prefs {
             self.prefs = prefs;
             crate::save::save_prefs(&self.prefs);
@@ -1773,6 +2197,16 @@ impl App {
         if let Some(a) = menu_action {
             self.menu_action(a);
         }
+        if let Some(code) = language_pick {
+            crate::lang::choose(&self.egui_ctx, &code, &mut self.prefs);
+        }
+        if let Some(key) = station {
+            self.use_station(key);
+        }
+        if let Some(tool) = self.game_ui.tool.take() {
+            // Through the Pavilion Gate in town.
+            self.open_tool(tool);
+        }
         // Touch: the bag, the menu, the map button, and taps on the open game.
         for c in &intent.ui {
             match c {
@@ -1793,6 +2227,10 @@ impl App {
             }
         }
         if intent.world_tap {
+            self.close_on_tap();
+        }
+        // A window flicked sideways goes away too (the passive tree pans by dragging: it stays).
+        if intent.flicked.is_some_and(|l| l.id != egui::Id::new(pav_ui::arpg_tree::TREE_WINDOW)) {
             self.close_on_tap();
         }
     }
@@ -1962,6 +2400,69 @@ impl App {
         }
     }
 
+    /// Uses a plaza station (`pav_core::plaza`): the rift into Shardfall, a studio, a panel.
+    fn use_station(&mut self, key: &str) {
+        use pav_ui::tools::Tool;
+        match key {
+            "shardfall" => {
+                // Into the game: the saved hero (or a new one) in Emberwatch.
+                self.load_scene("town");
+                self.toast(pav_core::t!("plaza.shardfall.arrive"));
+            }
+            "animation" => self.open_tool(Tool::Animation),
+            "object" => self.open_tool(Tool::Object),
+            "creature" => self.open_tool(Tool::Creature),
+            "starter" => self.open_tool(Tool::Starter),
+            "looks" => self.open_tool(Tool::Look),
+            "tuning" => self.open_tool(Tool::Tuning),
+            "rooms" => self.open_tool(Tool::Rooms),
+            "guide" => self.guide.field = true,
+            "language" => self.language_open = true,
+            _ => {}
+        }
+    }
+
+    /// Opens one of the engine's tools (a plaza station, the pause menu, the Pavilion Gate).
+    fn open_tool(&mut self, tool: pav_ui::tools::Tool) {
+        use pav_ui::tools::Tool;
+        self.set_menu(false);
+        match tool {
+            Tool::Tour => self.go_to_pavilion(),
+            Tool::Animation => self.switch_studio(StudioMode::Animation),
+            Tool::Object => self.switch_studio(StudioMode::Prop),
+            Tool::Creature => self.switch_studio(StudioMode::Creature),
+            Tool::Starter => self.load_scene("starter"),
+            Tool::Look => self.look_ui.open = true,
+            Tool::Rooms => {
+                if !self.scene_name.starts_with("world") {
+                    self.load_scene("world");
+                }
+                self.open_teleport();
+            }
+            Tool::Tuning => self.panel.open = true,
+        }
+    }
+
+    /// To the pavilion's plaza: from a game, out of the rift into Shardfall; in the pavilion,
+    /// back to the plaza from wherever the player is.
+    fn go_to_pavilion(&mut self) {
+        if self.studio_mode != StudioMode::World || self.animation_ui.open || self.asset_ui.open || self.creature_ui.open {
+            // Out of a studio first: the plaza is the world's.
+            self.switch_studio(StudioMode::World);
+        }
+        if !self.scene_name.starts_with("world") {
+            self.load_scene("world");
+        }
+        let Some(host) = &self.host else { return };
+        host.exec(|sim| {
+            // In front of the rift (from far rooms or the wilderness the hub is asleep:
+            // `arrive_at` loads it first).
+            if let Some((feet, facing)) = pav_core::plaza::arrival("shardfall") {
+                sim.arrive_at(feet, facing);
+            }
+        });
+    }
+
     fn switch_studio(&mut self, mode: StudioMode) {
         self.studio_navigation = true;
         self.set_menu(false);
@@ -2018,9 +2519,6 @@ impl App {
     fn menu_action(&mut self, a: MenuAction) {
         match a {
             MenuAction::Resume => self.set_menu(false),
-            MenuAction::AnimationStudio => self.switch_studio(StudioMode::Animation),
-            MenuAction::AssetStudio => self.switch_studio(StudioMode::Prop),
-            MenuAction::CreatureStudio => self.switch_studio(StudioMode::Creature),
             MenuAction::Reset => {
                 self.set_menu(false);
                 self.reset();
@@ -2101,6 +2599,16 @@ impl App {
                     crate::platform::toggle_fullscreen(&g.window);
                 }
             }
+            MenuAction::Tool(tool) => self.open_tool(tool),
+            MenuAction::Page(page) => self.menu_page = page,
+            MenuAction::Language => {
+                self.set_menu(false);
+                self.language_open = true;
+            }
+            MenuAction::Pavilion => {
+                self.set_menu(false);
+                self.go_to_pavilion();
+            }
         }
     }
 }
@@ -2120,8 +2628,22 @@ impl App {
     /// A start-up failure: stop, and show why (the browser has no exit to report it).
     fn fail(&mut self, el: &ActiveEventLoop, e: anyhow::Error) {
         let msg = format!("{e:#}");
+        crate::hub::fail(&msg);
         #[cfg(target_arch = "wasm32")]
-        crate::platform::error_box("Shardfall could not start", &msg);
+        crate::platform::error_box(&format!("{} could not start", crate::save::title()), &msg);
+        self.fatal = Some(msg);
+        el.exit();
+    }
+
+    /// The GPU device is gone (`Gfx::lost`): say so once and stop, rather than draw on it.
+    fn lost_device(&mut self, el: &ActiveEventLoop) {
+        let msg = "The graphics device was lost (the GPU driver reset, or the browser stopped WebGPU). \
+                   Reload the page or restart the game to play again."
+            .to_string();
+        log::error!("{msg}");
+        crate::hub::fail(&msg);
+        #[cfg(target_arch = "wasm32")]
+        crate::platform::error_box(&format!("{} stopped", crate::save::title()), &msg);
         self.fatal = Some(msg);
         el.exit();
     }
@@ -2139,6 +2661,10 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if self.fatal.is_none() && self.gfx.as_ref().is_some_and(|g| g.is_lost()) {
+            self.lost_device(el);
+            return;
+        }
         if self.play.is_some() {
             // The game's front end: no engine touch controls, F-keys or demo shortcuts.
             if let WindowEvent::Touch(_) = &event {
@@ -2187,6 +2713,13 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event, .. } => {
                 #[cfg(target_arch = "wasm32")]
                 self.resume_audio();
+                if let Some(splash) = self.splash.as_mut().filter(|s| s.covering()) {
+                    // A key on the splash ends it.
+                    if event.state == ElementState::Pressed && !event.repeat {
+                        splash.skip();
+                    }
+                    return;
+                }
                 if let PhysicalKey::Code(code) = event.physical_key {
                     let system = matches!(
                         code,
@@ -2225,6 +2758,12 @@ impl ApplicationHandler for App {
             WindowEvent::MouseInput { state, button, .. } => {
                 #[cfg(target_arch = "wasm32")]
                 self.resume_audio();
+                if let Some(splash) = self.splash.as_mut().filter(|s| s.covering()) {
+                    if state == ElementState::Pressed {
+                        splash.skip();
+                    }
+                    return;
+                }
                 if state == ElementState::Pressed && button == MouseButton::Left && !consumed {
                     self.latency.press();
                 }
@@ -2249,6 +2788,9 @@ impl ApplicationHandler for App {
                 }
                 if (p - self.mouse.pos).length() > 2.0 {
                     self.input.last_device = Device::KeyboardMouse;
+                    // Pointing counts as using the mouse: the item it hovers is where a
+                    // controller picks up from (hover moves the focus).
+                    self.input.mouse_active = true;
                 }
                 self.mouse.pos = p;
                 self.input.cursor = p;
@@ -2270,9 +2812,35 @@ impl ApplicationHandler for App {
             if let Err(e) = r.and_then(|gfx| self.finish_init(gfx)) {
                 self.fail(el, e);
             }
+            // The graphics are up: from now on the page's animation frames drive the loop (the
+            // redraw asked for below). Polling would keep the page's one thread busy between
+            // frames, starving anything else on it (other games in the same page: the AI Hub).
+            el.set_control_flow(ControlFlow::Wait);
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        let _ = el;
+        // A hook game's session round too (`tick_session`).
+        if let (Some(session), Some(_)) = (&self.session, &self.gfx) {
+            if session.ended() {
+                el.set_control_flow(ControlFlow::Wait);
+            } else {
+                let step = std::time::Duration::from_millis(50);
+                if self.session_at.is_none_or(|t| t.elapsed() >= step * 4 / 5) {
+                    self.tick_session();
+                }
+                el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + step));
+            }
+        }
+        // A round runs between frames too (`tick_round`): wake every 50 ms until it has ended.
+        if let (Some(round), Some(_)) = (&self.round, &self.gfx) {
+            if round.ended() {
+                el.set_control_flow(ControlFlow::Wait);
+            } else {
+                let step = std::time::Duration::from_millis(50);
+                if self.round_at.is_none_or(|t| t.elapsed() >= step * 4 / 5) {
+                    self.tick_round();
+                }
+                el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + step));
+            }
+        }
         if let Some(g) = &self.gfx {
             g.window.request_redraw();
         }
@@ -2295,4 +2863,128 @@ fn room_entries(sim: &Sim) -> Vec<RoomEntry> {
         .collect();
     v.sort_by(|a, b| (&a.wing, &a.name).cmp(&(&b.wing, &b.name)));
     v
+}
+
+/// The player is at the wheel of a car (a pavilion vehicle room).
+fn driving_car(frame: &pav_core::RenderFrame) -> bool {
+    car_forward(frame).is_some()
+}
+
+/// The way the car the player drives faces, on the ground (None: not at a car's wheel).
+fn car_forward(frame: &pav_core::RenderFrame) -> Option<Vec2> {
+    let car = frame
+        .objects
+        .iter()
+        .find(|o| o.vehicle.as_ref().is_some_and(|v| v.driven && v.kind == pav_core::vehicle::VehicleKind::Car))?;
+    let f = car.rot * Vec3::Z;
+    Vec2::new(f.x, f.z).try_normalize()
+}
+
+/// The prompts along the bottom of the screen: the few things worth a reminder, as the device's
+/// glyphs (the HUD shows the skills', the potion's and anything in reach's). `map`: the place has
+/// one (a descent level).
+fn hint_prompts(device: Device, game: bool, map: bool) -> Vec<pav_ui::glyph::Prompt> {
+    use pav_ui::glyph::Prompt;
+    let p = |action: &str, label: String| Prompt { glyphs: pav_ui::controls::glyphs(action, device), label };
+    let mut out = vec![p("menu", pav_core::t!("controls.menu"))];
+    if game {
+        out.push(p(
+            "inventory",
+            if device == Device::Gamepad { pav_core::t!("hint.hero") } else { pav_core::t!("hint.inventory") },
+        ));
+        if device != Device::Gamepad {
+            out.push(p("tree", pav_core::t!("hint.passives")));
+            out.push(p("town", pav_core::t!("controls.town_portal")));
+        }
+        if map {
+            out.push(p("map", pav_core::t!("controls.map")));
+        }
+    } else if device == Device::KeyboardMouse {
+        out.push(p("tuning", "Tuning".into()));
+        out.push(p("rooms", "Rooms".into()));
+        out.push(Prompt { glyphs: vec![pav_ui::glyph::Glyph::key("F12")], label: "Screenshot".into() });
+    }
+    out.retain(|p| !p.glyphs.is_empty());
+    out
+}
+
+/// A round on the AI Hub, each frame: builds the round's world when the hub has said who plays,
+/// holds it until the start, and silences the game at the end. Returns whether the player may
+/// steer.
+fn round_frame(
+    slot: &mut Option<crate::round::Round>,
+    host: &SimHost,
+    audio_settings: &mut AudioSettings,
+    audio: Option<&pav_audio::AudioOut>,
+    scene_name: &mut String,
+    curr: &pav_core::RenderFrame,
+    dt: f32,
+) -> bool {
+    let Some(round) = slot.as_mut() else { return true };
+    if round.info.is_none() && !crate::hub::waiting() && !crate::hub::active() {
+        // No hub answered after all: play on as usual.
+        *slot = None;
+        return true;
+    }
+    let out = round.update(curr, dt);
+    if let Some((seed, character)) = out.build {
+        host.exec(move |sim| {
+            let cfg = sim.config.clone();
+            *sim = pav_core::arpg::round::round_sim(seed, 1, character);
+            sim.config = cfg;
+        });
+        *scene_name = "level/1".into();
+        round.built();
+    }
+    if let Some((id, seed)) = out.build_moment {
+        let scene = format!("moment/{id}");
+        host.exec(move |sim| {
+            let cfg = sim.config.clone();
+            match pav_core::arpg::moments::moment_sim(&id, seed) {
+                Ok(m) => *sim = m,
+                Err(e) => log::error!("{e}"),
+            }
+            sim.config = cfg;
+        });
+        *scene_name = scene;
+        round.built();
+    }
+    if let (Some(seed), Some(c)) = (out.build_shared, round.coop.as_ref()) {
+        c.build(host, seed);
+        *scene_name = "level/1".into();
+        round.built();
+    }
+    host.set_control(|c| c.paused = out.hold);
+    let playing = round.phase == crate::round::Phase::Playing;
+    let depth = round.standing.0;
+    if let Some(c) = round.coop.as_mut() {
+        c.frame(host, dt, playing);
+        if round.finish_due || (playing && c.goal_reached(depth)) {
+            c.finish(host);
+            round.finish_due = false;
+        }
+    }
+    if out.silent && audio_settings.master > 0.0 {
+        audio_settings.master = 0.0;
+        if let Some(a) = audio {
+            a.set_master(0.0);
+        }
+    }
+    out.input
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The map's prompt shows only where there is a map (a descent level), on every device.
+    #[test]
+    fn map_prompt_only_where_there_is_a_map() {
+        let map = pav_core::t!("controls.map");
+        for device in [Device::Gamepad, Device::KeyboardMouse] {
+            let has = |m| hint_prompts(device, true, m).iter().any(|p| p.label == map);
+            assert!(has(true), "{device:?} on a level");
+            assert!(!has(false), "{device:?} in town or the Proving Grounds");
+        }
+    }
 }

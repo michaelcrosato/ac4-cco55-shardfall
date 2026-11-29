@@ -27,6 +27,7 @@ use serde_json::json;
 
 use crate::foot::Team;
 use crate::game::{BlackTap, Body, b};
+use crate::said;
 
 const EYE: f32 = 1.6;
 /// Sight checks per NPC every this many ticks (round robin).
@@ -324,7 +325,7 @@ fn ring_alarm(g: &mut BlackTap, sim: &mut Sim) {
         g.stealth.alarms += 1;
         let at = g.world().marker("bell_tower").unwrap_or_default();
         g.pending_events.push(SimEvent::cue("alarm_bell", at));
-        g.toast("The bells! The fort is roused.");
+        g.toast(said!("stealth.alarm"));
     }
     g.stealth.alarm = 30.0;
     g.stealth.heat.crime(3.0);
@@ -379,7 +380,7 @@ pub fn on_kill(g: &mut BlackTap, sim: &mut Sim, id: EntityId, how: Option<Assass
     if group == "contract" {
         g.flags.insert("contract_done".into());
         g.stats.reales += 500;
-        g.toast("Contract complete: 500 reales");
+        g.toast(said!("stealth.contract_done"));
         g.pending_events.push(SimEvent::cue("pickup_chest", at));
     }
     if kind == "drye" {
@@ -833,23 +834,23 @@ fn brains(g: &mut BlackTap, sim: &mut Sim, dt: f32, events: &mut Vec<SimEvent>) 
     out
 }
 
-/// What the player can do here now (the prompt and its hold time).
-fn interaction(g: &BlackTap, sim: &Sim) -> Option<(&'static str, &'static str, f32)> {
+/// What the player can do here now and its hold time (`interaction_label` is its prompt).
+fn interaction(g: &BlackTap, sim: &Sim) -> Option<(&'static str, f32)> {
     let p = BlackTap::player_feet(sim)?;
     let w = g.world();
     let near = |name: &str, r: f32| w.marker(name).is_some_and(|m| flat(m - p).length() < r && (m.y - p.y).abs() < 3.5);
     if g.mission.flag("drye_dead") && g.mission.flag("last_words_done") && !g.mission.flag("flag_raised") && near("flagpole", 4.0)
     {
-        return Some(("flag", "Raise the Tap flag", 1.5));
+        return Some(("flag", 1.5));
     }
     if g.mode == crate::game::Mode::FreeRoam && !g.flags.contains("contract_taken") && near("tavern", 3.5) {
-        return Some(("contract", "Mother Molasses: take the contract", 0.6));
+        return Some(("contract", 0.6));
     }
     if g.mission.flag("has_key") && !g.mission.flag("in_fort") && near("cave", 2.6) {
-        return Some(("tunnel", "Take the smugglers' tunnel", 0.5));
+        return Some(("tunnel", 0.5));
     }
     if !g.mission.flag("molasses_freed") && g.flags.contains("spawned_stocks") && near("stocks", 3.0) {
-        return Some(("stocks", "Free Mother Molasses", 1.0));
+        return Some(("stocks", 1.0));
     }
     if !g.mission.flag("has_key") {
         if let Some((cid, _)) = g.stealth.npcs.iter().find(|(_, n)| n.has("courier")) {
@@ -857,19 +858,19 @@ fn interaction(g: &BlackTap, sim: &Sim) -> Option<(&'static str, &'static str, f
                 let n = &g.stealth.npcs[cid];
                 let d = flat(cf - p).length();
                 if n.dead && d < 2.2 {
-                    return Some(("key", "Take the cellar key", 0.3));
+                    return Some(("key", 0.3));
                 }
                 let facing = sim.state.entities.get(*cid).and_then(|e| e.character.as_ref()).map(|c| c.facing).unwrap_or(0.0);
                 let behind = fwd(facing).dot(flat(p - cf).normalize_or_zero()) < -0.3;
                 if !n.out() && !n.mind.aware() && d < 1.8 && behind {
-                    return Some(("pickpocket", "Pickpocket", 0.6));
+                    return Some(("pickpocket", 0.6));
                 }
             }
         }
     }
     for (i, poster) in w.posters.iter().enumerate() {
         if !g.stealth.posters_down.contains(&i) && flat(*poster - p).length() < 2.2 && (poster.y - p.y).abs() < 3.0 {
-            return Some(("poster", "Tear down the poster", 0.4));
+            return Some(("poster", 0.4));
         }
     }
     if g.body == Body::Foot && g.land.deck.is_some() {
@@ -878,11 +879,25 @@ fn interaction(g: &BlackTap, sim: &Sim) -> Option<(&'static str, &'static str, f
             let cl = c.classes.get(&s.class).cloned().unwrap_or_default();
             let helm = s.world(Vec3::new(0.0, cl.freeboard, -cl.length * 0.36));
             if flat(helm - p).length() < 3.5 {
-                return Some(("helm", "Take the helm", 0.3));
+                return Some(("helm", 0.3));
             }
         }
     }
     None
+}
+
+/// An interaction's prompt, in the language in use.
+fn interaction_label(what: &str) -> String {
+    match what {
+        "flag" => pav_core::t!("prompt.flag"),
+        "contract" => pav_core::t!("prompt.contract"),
+        "tunnel" => pav_core::t!("prompt.tunnel"),
+        "stocks" => pav_core::t!("prompt.stocks"),
+        "key" => pav_core::t!("prompt.key"),
+        "pickpocket" => pav_core::t!("prompt.pickpocket"),
+        "poster" => pav_core::t!("prompt.poster"),
+        _ => pav_core::t!("prompt.helm"),
+    }
 }
 
 fn do_interaction(g: &mut BlackTap, sim: &mut Sim, what: &str, events: &mut Vec<SimEvent>) {
@@ -949,7 +964,7 @@ fn do_interaction(g: &mut BlackTap, sim: &mut Sim, what: &str, events: &mut Vec<
             spawn(g, sim, &spawn_def, glam::Vec2::ZERO, 0);
             let c = g.content();
             g.dialog.say(&c.dialog, "fr_contract");
-            g.toast("Contract: the tax collector walks Dryport");
+            g.toast(said!("stealth.contract"));
             events.push(SimEvent::cue("objective_new", p));
         }
         "tunnel" => {
@@ -990,7 +1005,7 @@ pub fn pre(
     if playing && g.body == Body::Foot && g.land.boarding.is_none() {
         // Interactions (hold △).
         match interaction(g, sim) {
-            Some((what, _, need)) if input.down(b::INTERACT) => {
+            Some((what, need)) if input.down(b::INTERACT) => {
                 if g.stealth.hold_what != what {
                     g.stealth.hold_what = what.to_string();
                     g.stealth.hold = 0.0;
@@ -1111,7 +1126,7 @@ fn use_tool(g: &mut BlackTap, sim: &mut Sim, aiming: bool, events: &mut Vec<SimE
                 return;
             };
             if !g.land.hero.tools.spend(tool) {
-                g.toast("No darts left");
+                g.toast(said!("stealth.no_darts"));
                 return;
             }
             let at = sim.feet(id).unwrap_or_default();
@@ -1133,7 +1148,7 @@ fn use_tool(g: &mut BlackTap, sim: &mut Sim, aiming: bool, events: &mut Vec<SimE
         }
         Tool::Smoke => {
             if !g.land.hero.tools.spend(tool) {
-                g.toast("No Smoke Kegs left");
+                g.toast(said!("stealth.no_smoke"));
                 return;
             }
             let at = target.and_then(|id| sim.feet(id)).unwrap_or(feet + aim * 6.0);
@@ -1267,11 +1282,11 @@ pub fn post(g: &mut BlackTap, sim: &mut Sim, dt: f32, events: &mut Vec<SimEvent>
             g.stealth.collected.insert(c.name.clone());
             g.stats.collectibles += 1;
             let (cue, text, reales) = match c.kind.as_str() {
-                "sheet" => ("pickup_sheet", "Shanty Sheet: a new song for the crew", 0),
-                "bottle" => ("pickup_bottle", "Message in a Bottle", 0),
-                "chest" => ("pickup_chest", "Treasure Chest: 250 reales", 250),
-                "keg_tap" => ("pickup_tap", "Keg Tap: a Tap Blade token", 0),
-                _ => ("pickup_bottle", "Found something", 0),
+                "sheet" => ("pickup_sheet", said!("stealth.found.sheet"), 0),
+                "bottle" => ("pickup_bottle", said!("stealth.found.bottle"), 0),
+                "chest" => ("pickup_chest", said!("stealth.found.chest"), 250),
+                "keg_tap" => ("pickup_tap", said!("stealth.found.keg_tap"), 0),
+                _ => ("pickup_bottle", said!("stealth.found.other"), 0),
             };
             g.stats.reales += reales;
             if c.kind == "keg_tap" && g.stealth.collected.iter().filter(|n| n.starts_with("keg_tap")).count() >= 1 {
@@ -1336,8 +1351,8 @@ pub fn ui(g: &BlackTap, sim: &Sim, ui: &mut UiModel) {
     if g.body != Body::Foot {
         return;
     }
-    if let Some((_, label, hold)) = interaction(g, sim) {
-        ui.prompts.push(Prompt { action: "interact".into(), label: label.into(), hold: hold > 0.35 });
+    if let Some((what, hold)) = interaction(g, sim) {
+        ui.prompts.push(Prompt { action: "interact".into(), label: interaction_label(what), hold: hold > 0.35 });
     }
     for (&id, n) in &g.stealth.npcs {
         if n.out() || n.civilian() {
@@ -1350,8 +1365,23 @@ pub fn ui(g: &BlackTap, sim: &Sim, ui: &mut UiModel) {
     }
     if g.stealth.wheel.is_some() || g.land.hero.tools.selected != 0 || g.mode != crate::game::Mode::Title {
         let t = g.land.hero.tools.current();
-        ui.hud.push(pav_core::play::HudItem::Tool { name: t.name().into(), count: g.land.hero.tools.count(t).min(99) });
+        ui.hud.push(pav_core::play::HudItem::Tool { name: tool_name(t), count: g.land.hero.tools.count(t).min(99) });
     }
+}
+
+/// A tool's name, in the language in use.
+pub fn tool_name(t: Tool) -> String {
+    match t {
+        Tool::Nightcap => pav_core::t!("hud.tool.nightcap"),
+        Tool::Grog => pav_core::t!("hud.tool.grog"),
+        Tool::Smoke => pav_core::t!("hud.tool.smoke"),
+        Tool::BungLine => pav_core::t!("hud.tool.bung_line"),
+    }
+}
+
+/// How many of a tool are left, on its tile in the wheel ("×3").
+pub fn tool_count(n: u32) -> String {
+    pav_core::t!("hud.tool.count", count = n)
 }
 
 /// The tool wheel.
@@ -1360,15 +1390,14 @@ pub fn overlay(g: &BlackTap) -> Option<Overlay> {
     let slots = Tool::ALL
         .iter()
         .map(|t| Tile {
-            name: t.name().into(),
+            name: tool_name(*t),
             desc: match t {
-                Tool::Nightcap => "Puts a target to sleep for a minute. Silent.",
-                Tool::Grog => "The target staggers and swings at his friends, then dozes off.",
-                Tool::Smoke => "A cloud that blinds everyone inside for six seconds.",
-                Tool::BungLine => "Pulls a target to you, or off a ledge.",
-            }
-            .into(),
-            cost: format!("×{}", g.land.hero.tools.count(*t).min(99)),
+                Tool::Nightcap => pav_core::t!("hud.tool.nightcap.desc"),
+                Tool::Grog => pav_core::t!("hud.tool.grog.desc"),
+                Tool::Smoke => pav_core::t!("hud.tool.smoke.desc"),
+                Tool::BungLine => pav_core::t!("hud.tool.bung_line.desc"),
+            },
+            cost: tool_count(g.land.hero.tools.count(*t).min(99)),
             icon: format!("{t:?}").to_lowercase(),
             disabled: g.land.hero.tools.count(*t) == 0,
         })
@@ -1407,14 +1436,14 @@ pub fn markers_for_npc(g: &BlackTap, sim: &Sim, name: &str, ui: &mut UiModel) {
         if (n.kind == name || n.has(name)) && !n.dead {
             if let Some(p) = sim.feet(id) {
                 let label = match name {
-                    "courier" => "The courier",
-                    "drye" => "Commodore Drye",
-                    _ => "",
+                    "courier" => pav_core::t!("hud.courier"),
+                    "drye" => crate::lines::speaker_name(&g.content().dialog, "drye"),
+                    _ => String::new(),
                 };
                 ui.markers.push(WorldMarker {
                     pos: p + Vec3::Y * 2.4,
                     kind: MarkerKind::Target,
-                    label: label.into(),
+                    label,
                     bar: None,
                     distance: true,
                 });

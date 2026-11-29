@@ -1,0 +1,92 @@
+# 52in1 sessions (AI Hub Session Protocol v1; docs/AI_HUB.md, "Games on the hook";
+# crates/blacktap/src/session.rs).
+#
+# A parallel round is one Round, drawn from `parallel` by the round's seed (every player gets the
+# same one), played alone from its own start: the time to finish it is the result. Rounds 1 and 4
+# finish well inside `minutes` on every seed (the bot: about 25 s and 50 s). The others are too
+# long or too uneven for a race: Round 2's chase after the Restraint takes the bot 90 s to over
+# 3 min by seed, Round 3's fort 150-600 s, Round 5's stealth 90-200 s (far longer for a player
+# who is seen) and Round 6, the finale, about 2.5 min with a storm chase.
+#
+# Each [[moment]] is a Round from one of its checkpoints (`round`, `step`: the scene
+# blacktap/round/N@step), with its own clock of `seconds`: cleared when `won` holds; failed when
+# `fail` holds, the Round spills or the time runs out. `won` and `fail` are the missions'
+# conditions (flags, counters, `game = "..."` from rounds.rs). `goal` is the page's hub:moment
+# text (60 characters at most). games/blacktap/web/hub.json lists the same moments
+# (crates/blacktap/tests/session.rs checks), and the bot clears each well inside its time.
+
+minutes = 5
+parallel = [1, 4]
+
+[[moment]]
+id = "flotsam"
+verb = "collect"
+seconds = 40
+goal = "Sail through three of the floating crates"
+round = 1
+step = "flotsam"
+won = { counter = { name = "flotsam", at_least = 3 } }
+
+[[moment]]
+id = "gunboat"
+verb = "defeat"
+seconds = 60
+goal = "Sink a Temperance gunboat with your broadsides"
+round = 2
+step = "gunboats"
+won = { game = "gunboat_sunk" }
+
+[[moment]]
+id = "boarding"
+verb = "defeat"
+seconds = 30
+goal = "Board the Restraint and beat Captain Sobers' crew"
+round = 2
+step = "board"
+won = { flag = "boarding_won" }
+
+[[moment]]
+id = "chapel"
+verb = "climb"
+seconds = 30
+goal = "Climb to the top of the chapel tower"
+round = 4
+step = "chapel"
+won = { flag = "on_chapel_perch" }
+
+[[moment]]
+id = "leap"
+verb = "jump"
+seconds = 12
+goal = "Leap from the chapel tower into the hay cart"
+round = 4
+step = "leap"
+won = { flag = "leaped" }
+
+[[moment]]
+id = "infiltrate"
+verb = "sneak"
+seconds = 20
+goal = "Slip into Fort Abstinence before a guard sees you"
+round = 6
+step = "infiltrate"
+won = { flag = "in_fort" }
+fail = { flag = "detected" }
+
+[[moment]]
+id = "drye"
+verb = "defeat"
+seconds = 40
+goal = "Assassinate Commodore Drye"
+round = 6
+step = "infiltrate"
+won = { flag = "drye_dead" }
+
+[[moment]]
+id = "dive"
+verb = "escape"
+seconds = 20
+goal = "Dive from the fort and swim back to the Black Tap"
+round = 6
+step = "dive"
+won = { game = "at_helm" }

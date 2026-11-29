@@ -26,6 +26,9 @@ pub struct PlayFrame {
     pub atmosphere: Option<Atmosphere>,
     pub audio: AudioState,
     pub effects: FrameEffects,
+    /// In a 52in1 session's round: the player's standing and a moment's outcome, as the game
+    /// decides them (`Game::session_status`, `Game::moment_outcome`). The app reports them.
+    pub session: Option<crate::games::SessionFrame>,
 }
 
 // ---------------------------------------------------------------- camera

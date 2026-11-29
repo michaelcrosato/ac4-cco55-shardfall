@@ -155,6 +155,8 @@ pub struct Content {
     /// The six Rounds, in order.
     pub missions: Vec<pav_kit::mission::MissionDef>,
     pub dialog: pav_kit::dialog::DialogBank,
+    /// 52in1 sessions: the parallel Rounds and the moments (`session.toml`).
+    pub session: crate::session::SessionFile,
 }
 
 impl Content {
@@ -182,6 +184,7 @@ pub fn load() -> Result<Arc<Content>> {
         missions.push(pav_kit::mission::MissionDef::parse(&file(&path)?).with_context(|| path.clone())?);
     }
     let dialog = pav_kit::dialog::DialogBank::parse(&file("dialog.toml")?).context("dialog.toml")?;
+    let session = crate::session::SessionFile::parse(&file("session.toml")?).context("session.toml")?;
     Ok(Arc::new(Content {
         info,
         camera,
@@ -192,5 +195,6 @@ pub fn load() -> Result<Arc<Content>> {
         styles: ships.style,
         missions,
         dialog,
+        session,
     }))
 }

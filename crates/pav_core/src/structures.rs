@@ -589,6 +589,7 @@ impl B<'_> {
             color: hex(color),
             mode: LabelMode::Wall,
             facing: self.facing(facing),
+            lean: 0.0,
         });
     }
     fn footprint(&mut self, w: f32, d: f32) {

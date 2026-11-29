@@ -3,11 +3,12 @@
 //!
 //! Font families: `FontFamily::Proportional` is Alegreya Sans (body and HUD),
 //! `FontFamily::Name("bold")` is Alegreya Sans Bold and `FontFamily::Name("display")` is
-//! Pirata One (titles). egui's default fonts stay behind them as fallbacks for symbols.
+//! Pirata One (titles). egui's default fonts stay behind them as fallbacks for symbols, and the
+//! host's fonts for other scripts ([`set_script_fonts`]) join them: the language's own first.
 //! Sizes are points at 1080p (the app sets `pixels_per_point = screen_height_px / 1080`).
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use anyhow::{Context as _, Result, bail};
 use egui::{Color32, FontFamily, FontId};
@@ -289,19 +290,75 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgba_premultiplied(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()), f(a.a(), b.a()))
 }
 
-/// The font definitions [`install`] registers (exposed for hosts that build their own).
+/// A font for the language's script, given by the host (the theme's faces have only Latin
+/// letters): `pav_ui::fonts::embedded` natively, the page's copy in the browser.
+#[derive(Clone, Debug)]
+pub struct ScriptFont {
+    /// A name for egui ("NotoSansArabic").
+    pub name: String,
+    pub data: std::borrow::Cow<'static, [u8]>,
+    /// The language's own script (Arabic, Chinese...): first in every family, so a whole line
+    /// shapes as one run (Arabic letters join). Otherwise behind every other face, for the
+    /// characters they lack (players' names). Latin languages keep the theme's faces first.
+    pub first: bool,
+}
+
+static SCRIPT_FONTS: RwLock<Vec<(String, Arc<egui::FontData>, bool)>> = RwLock::new(Vec::new());
+
+/// Sets the fonts for the language's scripts, for every later [`install`] (and
+/// [`font_definitions`]). Call it before installing the theme, and again (then install) when the
+/// language changes. An empty list: the theme's faces and egui's only.
+pub fn set_script_fonts(fonts: Vec<ScriptFont>) {
+    let list = fonts
+        .into_iter()
+        .map(|f| {
+            let data = match f.data {
+                std::borrow::Cow::Borrowed(b) => egui::FontData::from_static(b),
+                std::borrow::Cow::Owned(v) => egui::FontData::from_owned(v),
+            };
+            (f.name, Arc::new(data), f.first)
+        })
+        .collect();
+    *SCRIPT_FONTS.write().unwrap_or_else(|e| e.into_inner()) = list;
+}
+
+/// The names of the script fonts set (first ones first).
+pub fn script_fonts() -> Vec<String> {
+    let fonts = SCRIPT_FONTS.read().unwrap_or_else(|e| e.into_inner());
+    fonts.iter().filter(|f| f.2).chain(fonts.iter().filter(|f| !f.2)).map(|f| f.0.clone()).collect()
+}
+
+/// The font definitions [`install`] registers (exposed for hosts that build their own): the
+/// theme's faces, egui's behind them, and the script fonts ([`set_script_fonts`]).
 pub fn font_definitions() -> egui::FontDefinitions {
     let mut defs = egui::FontDefinitions::default();
     defs.font_data.insert("pirata_one".into(), Arc::new(egui::FontData::from_static(PIRATA_ONE)));
     defs.font_data.insert("alegreya_sans".into(), Arc::new(egui::FontData::from_static(ALEGREYA_SANS)));
     defs.font_data.insert("alegreya_sans_bold".into(), Arc::new(egui::FontData::from_static(ALEGREYA_SANS_BOLD)));
+    let scripts = SCRIPT_FONTS.read().unwrap_or_else(|e| e.into_inner()).clone();
+    for (name, data, _) in &scripts {
+        defs.font_data.insert(name.clone(), data.clone());
+    }
+    let first: Vec<String> = scripts.iter().filter(|f| f.2).map(|f| f.0.clone()).collect();
+    let behind: Vec<String> = scripts.iter().filter(|f| !f.2).map(|f| f.0.clone()).collect();
     let fallbacks: Vec<String> = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
-    let family = |first: &[&str]| first.iter().map(|s| s.to_string()).chain(fallbacks.iter().cloned()).collect::<Vec<_>>();
+    // The language's own script first; the other scripts after egui's faces, so every character
+    // that drew before draws the same.
+    let family = |faces: &[&str]| {
+        first
+            .iter()
+            .cloned()
+            .chain(faces.iter().map(|s| s.to_string()))
+            .chain(fallbacks.iter().cloned())
+            .chain(behind.iter().cloned())
+            .collect::<Vec<_>>()
+    };
     defs.families.insert(FontFamily::Proportional, family(&["alegreya_sans"]));
     defs.families.insert(FontFamily::Name(BOLD.into()), family(&["alegreya_sans_bold"]));
     defs.families.insert(FontFamily::Name(DISPLAY.into()), family(&["pirata_one", "alegreya_sans_bold"]));
     if let Some(mono) = defs.families.get_mut(&FontFamily::Monospace) {
         mono.push("alegreya_sans".into());
+        mono.extend(first.iter().chain(&behind).cloned());
     }
     defs
 }

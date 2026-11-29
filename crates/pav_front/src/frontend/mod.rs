@@ -170,27 +170,27 @@ pub(crate) enum MenuItem {
 }
 
 impl MenuItem {
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> String {
         match self {
-            MenuItem::Continue => "Continue",
-            MenuItem::NewGame => "New Game",
-            MenuItem::Replay => "Replay a Round",
-            MenuItem::Training => "Training",
-            MenuItem::Settings => "Settings",
-            MenuItem::Credits => "Credits & About",
-            MenuItem::Quit => "Quit",
+            MenuItem::Continue => t!("front.menu.continue"),
+            MenuItem::NewGame => t!("front.menu.new_game"),
+            MenuItem::Replay => t!("front.menu.replay"),
+            MenuItem::Training => t!("front.menu.training"),
+            MenuItem::Settings => t!("front.menu.settings"),
+            MenuItem::Credits => t!("front.menu.credits"),
+            MenuItem::Quit => t!("front.menu.quit"),
         }
     }
 
-    pub(crate) fn description(self) -> &'static str {
+    pub(crate) fn description(self) -> String {
         match self {
-            MenuItem::Continue => "Pick up where the tap last ran dry.",
-            MenuItem::NewGame => "Sign on with the Black Tap and start from the first Round.",
-            MenuItem::Replay => "Sail any Round again with your upgrades, for a Full Pour.",
-            MenuItem::Training => "The Drydock: practise every move with no one watching.",
-            MenuItem::Settings => "Controls, camera, audio, display, accessibility and gameplay.",
-            MenuItem::Credits => "Who made this, the fonts and songs, and where it comes from.",
-            MenuItem::Quit => "Close the game.",
+            MenuItem::Continue => t!("front.menu.continue.help"),
+            MenuItem::NewGame => t!("front.menu.new_game.help"),
+            MenuItem::Replay => t!("front.menu.replay.help"),
+            MenuItem::Training => t!("front.menu.training.help"),
+            MenuItem::Settings => t!("front.menu.settings.help"),
+            MenuItem::Credits => t!("front.menu.credits.help"),
+            MenuItem::Quit => t!("front.menu.quit.help"),
         }
     }
 
@@ -222,14 +222,14 @@ pub(crate) const PAUSE_ITEMS: [PauseItem; 6] =
     [PauseItem::Resume, PauseItem::Map, PauseItem::Objectives, PauseItem::Settings, PauseItem::Restart, PauseItem::QuitToTitle];
 
 impl PauseItem {
-    pub(crate) fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> String {
         match self {
-            PauseItem::Resume => "Resume",
-            PauseItem::Map => "Map",
-            PauseItem::Objectives => "Objectives",
-            PauseItem::Settings => "Settings",
-            PauseItem::Restart => "Restart from Checkpoint",
-            PauseItem::QuitToTitle => "Quit to Title",
+            PauseItem::Resume => t!("front.pause.resume"),
+            PauseItem::Map => t!("front.pause.map"),
+            PauseItem::Objectives => t!("front.pause.objectives"),
+            PauseItem::Settings => t!("front.pause.settings"),
+            PauseItem::Restart => t!("front.pause.restart"),
+            PauseItem::QuitToTitle => t!("front.pause.quit_to_title"),
         }
     }
 
@@ -254,16 +254,27 @@ pub(crate) enum ConfirmKind {
 }
 
 impl ConfirmKind {
-    /// (question, detail, safe button, risky button)
-    pub(crate) fn text(self) -> (&'static str, &'static str, &'static str, &'static str) {
+    /// (question, detail, safe button, risky button), in the language in use.
+    pub(crate) fn text(self) -> (String, String, String, String) {
         match self {
-            ConfirmKind::NewGame => {
-                ("Start a new game?", "Your saved progress will be poured out for good.", "Keep my save", "Start over")
-            }
-            ConfirmKind::Quit => ("Leave the Black Tap?", "Your progress is saved at the last checkpoint.", "Stay", "Quit"),
-            ConfirmKind::QuitToTitle => {
-                ("Quit to the title?", "You'll lose progress since the last checkpoint.", "Keep playing", "Quit to Title")
-            }
+            ConfirmKind::NewGame => (
+                t!("front.confirm.new_game"),
+                t!("front.confirm.new_game.detail"),
+                t!("front.confirm.new_game.keep"),
+                t!("front.confirm.new_game.go"),
+            ),
+            ConfirmKind::Quit => (
+                t!("front.confirm.quit"),
+                t!("front.confirm.quit.detail"),
+                t!("front.confirm.quit.keep"),
+                t!("front.confirm.quit.go"),
+            ),
+            ConfirmKind::QuitToTitle => (
+                t!("front.confirm.quit_to_title"),
+                t!("front.confirm.quit_to_title.detail"),
+                t!("front.confirm.quit_to_title.keep"),
+                t!("front.confirm.quit_to_title.go"),
+            ),
         }
     }
 }
@@ -468,16 +479,16 @@ impl FrontEnd {
     }
 
     /// Mobile: the ☰ button's centre in points while it is shown (mobile attract), else None.
-    /// Known after the first `draw`; before it, the default 16:9 position.
+    /// Known after the first `draw`; before it, the default 16:9 position (top right, or top
+    /// left in a right-to-left language).
     pub fn menu_button(&self) -> Option<Pos2> {
         if !(self.mobile && matches!(self.mode, Mode::Attract | Mode::AttractCard)) {
             return None;
         }
-        Some(
-            self.hamburger.unwrap_or_else(|| {
-                draw::hamburger_center(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(1920.0, 1080.0)), 0.05)
-            }),
-        )
+        Some(self.hamburger.unwrap_or_else(|| {
+            let scr = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(1920.0, 1080.0));
+            crate::rtl::pos(scr, draw::hamburger_center(scr, 0.05))
+        }))
     }
 
     /// The glyph family the screens use: the prompts setting, else the last device.
@@ -737,7 +748,8 @@ impl FrontEnd {
         if input.back_click {
             acts.push(Act::Nav(Nav::Back));
         }
-        acts.extend(input.nav.iter().map(|n| Act::Nav(*n)));
+        // Left and right as the (mirrored, in a right-to-left language) screen shows them.
+        acts.extend(input.nav.iter().map(|n| Act::Nav(crate::rtl::nav(*n))));
         for a in acts {
             let before = (self.mode, self.layout_page.is_some());
             self.act(a, frame, &mut out);

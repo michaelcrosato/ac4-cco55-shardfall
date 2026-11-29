@@ -6,6 +6,11 @@
 //!
 //! Stateless apart from a small fade memory kept in the egui context; animation comes from
 //! the model's ages and [`HudEnv::time`].
+//!
+//! In a right-to-left language the corners mirror (health top right, objective top left,
+//! prompts bottom left, the ship bottom right), as do the hint bar, the results panel and the
+//! cutscene prompt. What belongs to the world or the game keeps its side: markers, the compass,
+//! the ship's rose, the map, the tool wheel and the game's rows of choices.
 
 use std::f32::consts::{PI, TAU};
 
@@ -22,6 +27,7 @@ use crate::glyph::{self, Glyph, GlyphFamily, Piece};
 use crate::input::Nav;
 use crate::map::{self, MapView};
 use crate::paint::{self, quantize};
+use crate::rtl::{mirrored, unmirrored};
 use crate::settings::Settings;
 use crate::theme::{Theme, alpha, hex, mix};
 
@@ -94,23 +100,25 @@ pub fn draw_on(p: &Painter, scr: Rect, ui: &UiModel, env: &HudEnv) {
         }
     }
     if !cinematic && !full_overlay {
-        top_left(p, safe, &ui.hud, &env);
+        mirrored(p, scr, || top_left(p, safe, &ui.hud, &env));
         if env.settings.gameplay.show_compass {
             if let Some(c) = &ui.compass {
                 compass(p, safe, c, &env);
             }
         }
-        let mut y = safe.top();
-        if env.settings.gameplay.show_objective {
-            if let Some(o) = &ui.objective {
-                y = objective(p, safe, o, &env);
+        mirrored(p, scr, || {
+            let mut y = safe.top();
+            if env.settings.gameplay.show_objective {
+                if let Some(o) = &ui.objective {
+                    y = objective(p, safe, o, &env);
+                }
             }
-        }
-        toasts(p, safe, y + 16.0, &ui.toasts, &env);
+            toasts(p, safe, y + 16.0, &ui.toasts, &env);
+        });
         if env.settings.gameplay.show_prompts && !wheel {
-            prompts(p, safe, &ui.prompts, &env);
+            mirrored(p, scr, || prompts(p, safe, &ui.prompts, &env));
         }
-        bottom_left(p, safe, &ui.hud, &env);
+        mirrored(p, scr, || bottom_left(p, safe, &ui.hud, &env));
     }
     if full_overlay {
         if let Some(o) = &ui.overlay {
@@ -302,15 +310,15 @@ fn compass(p: &Painter, safe: Rect, c: &Compass, env: &HudEnv) {
             let under = mark_xs.iter().any(|mx| (mx - x).abs() < 24.0);
             let a = fade(r) * if under { 0.2 } else { 1.0 };
             let (label, big) = match deg {
-                0 => ("N", true),
-                90 => ("E", true),
-                180 => ("S", true),
-                270 => ("W", true),
-                45 => ("NE", false),
-                135 => ("SE", false),
-                225 => ("SW", false),
-                315 => ("NW", false),
-                _ => ("", false),
+                0 => (t!("front.compass.n"), true),
+                90 => (t!("front.compass.e"), true),
+                180 => (t!("front.compass.s"), true),
+                270 => (t!("front.compass.w"), true),
+                45 => (t!("front.compass.ne"), false),
+                135 => (t!("front.compass.se"), false),
+                225 => (t!("front.compass.sw"), false),
+                315 => (t!("front.compass.nw"), false),
+                _ => (String::new(), false),
             };
             if !label.is_empty() {
                 let col = if deg == 0 { theme.gold } else { theme.parchment_light };
@@ -319,7 +327,7 @@ fn compass(p: &Painter, safe: Rect, c: &Compass, env: &HudEnv) {
                     p,
                     pos2(x, rect.center().y - 2.0),
                     Align2::CENTER_CENTER,
-                    label,
+                    &label,
                     font,
                     alpha(col, a),
                     0.7 * a,
@@ -379,7 +387,11 @@ fn compass(p: &Painter, safe: Rect, c: &Compass, env: &HudEnv) {
 }
 
 fn distance(m: f32) -> String {
-    if m >= 1000.0 { format!("{:.1} km", m / 1000.0) } else { format!("{} m", m.round() as i32) }
+    if m >= 1000.0 {
+        t!("front.unit.km", distance = crate::lines::one_decimal(m / 1000.0))
+    } else {
+        t!("front.unit.metres", distance = m.round() as i32)
+    }
 }
 
 /// The small icon for a marker kind.
@@ -495,11 +507,24 @@ fn prompts(p: &Painter, safe: Rect, list: &[Prompt], env: &HudEnv) {
     for pr in list.iter().take(3) {
         let g = glyph::glyph_for_action(env.bindings, &pr.action, env.family);
         let font = theme.bold(30.0);
+        // "Hold {action}" is one line: the game's label goes in its blank, drawn in its own colour.
+        let parts: Vec<(String, bool)> = if pr.hold {
+            let line = t!("front.hud.hold", action = glyph::SLOT);
+            let mut v = Vec::new();
+            for (i, part) in line.split(glyph::SLOT).enumerate() {
+                if i > 0 {
+                    v.push((pr.label.clone(), true));
+                }
+                if !part.trim().is_empty() {
+                    v.push((part.trim().to_string(), false));
+                }
+            }
+            v
+        } else {
+            vec![(pr.label.clone(), true)]
+        };
         let mut pieces = vec![Piece::Glyph(g.clone())];
-        if pr.hold {
-            pieces.push(Piece::Text("Hold".into()));
-        }
-        pieces.push(Piece::Text(pr.label.clone()));
+        pieces.extend(parts.iter().map(|(s, _)| Piece::Text(s.clone())));
         let w = glyph::row_width(p, &pieces, &font, gh, env.family, theme);
         let bg =
             Rect::from_min_max(pos2(safe.right() - w - 28.0, y - gh * 0.5 - 8.0), pos2(safe.right() + 14.0, y + gh * 0.5 + 8.0));
@@ -516,11 +541,11 @@ fn prompts(p: &Painter, safe: Rect, list: &[Prompt], env: &HudEnv) {
             paint::arc_band(p, gc, r, 3.5, 0.0, sweep * TAU, theme.amber_bright);
         }
         let mut x = x0 + gs.x + font.size * 0.3;
-        if pr.hold {
-            let r = p.text(pos2(x, y), Align2::LEFT_CENTER, "Hold", font.clone(), theme.amber_bright);
+        for (text, label) in &parts {
+            let col = if *label { theme.parchment_light } else { theme.amber_bright };
+            let r = p.text(pos2(x, y), Align2::LEFT_CENTER, text, font.clone(), col);
             x = r.right() + font.size * 0.3;
         }
-        p.text(pos2(x, y), Align2::LEFT_CENTER, &pr.label, font, theme.parchment_light);
         y -= gh + 26.0;
     }
 }
@@ -557,7 +582,7 @@ fn bottom_left(p: &Painter, safe: Rect, items: &[HudItem], env: &HudEnv) {
                 p,
                 pos2(c.x + 56.0, c.y + 18.0),
                 Align2::LEFT_CENTER,
-                &format!("× {count}"),
+                &t!("front.hud.tool_count", count = *count),
                 theme.bold(28.0),
                 theme.gold,
                 0.8,
@@ -617,6 +642,65 @@ fn ship_widget(
     let theme = env.theme;
     let r = 118.0;
     let c = pos2(safe.left() + r + 6.0, safe.bottom() - r - 52.0);
+    // The rose shows the ship from above: port stays left on a mirrored screen.
+    unmirrored(p, c.x, || ship_rose(p, c, r, wind_rel, wind, sail, weapons, env));
+    // Sail pips, speed, hull.
+    let tx = c.x + r + 30.0;
+    let label = match sail {
+        0 => t!("front.hud.sail.furled"),
+        1 => t!("front.hud.sail.half"),
+        _ => t!("front.hud.sail.full"),
+    };
+    for i in 0..2 {
+        let q = Rect::from_center_size(pos2(tx + 10.0 + i as f32 * 26.0, c.y - 44.0), vec2(20.0, 28.0));
+        let lit = (i as u8) < sail;
+        p.rect_filled(q, 4.0, if lit { theme.parchment_light } else { alpha(theme.ink, 0.7) });
+        p.rect_stroke(q, 4.0, Stroke::new(2.0, theme.parchment), StrokeKind::Inside);
+    }
+    paint::text_shadowed(
+        p,
+        pos2(tx + 66.0, c.y - 44.0),
+        Align2::LEFT_CENTER,
+        &label,
+        theme.bold(28.0),
+        theme.parchment_light,
+        0.8,
+    );
+    paint::text_shadowed(
+        p,
+        pos2(tx, c.y + 2.0),
+        Align2::LEFT_CENTER,
+        &t!("front.unit.knots", speed = crate::lines::one_decimal(knots)),
+        theme.bold(34.0),
+        theme.gold,
+        0.8,
+    );
+    let bar = Rect::from_min_size(pos2(tx + 62.0, c.y + 58.0), vec2(200.0, 16.0));
+    paint::text_shadowed(
+        p,
+        pos2(tx, bar.center().y),
+        Align2::LEFT_CENTER,
+        &t!("front.hud.hull"),
+        theme.body(26.0),
+        theme.parchment,
+        0.8,
+    );
+    p.rect_filled(bar.expand(3.0), 4.0, alpha(Color32::BLACK, 0.6));
+    let hcol = if hull < 0.3 { theme.danger(env.settings.accessibility.colorblind) } else { theme.parchment_light };
+    p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * hull.clamp(0.0, 1.0), bar.height())), 2.0, hcol);
+    p.text(
+        bar.right_center() + vec2(12.0, 0.0),
+        Align2::LEFT_CENTER,
+        t!("front.unit.percent", value = (hull * 100.0).round() as i32),
+        theme.bold(24.0),
+        theme.parchment,
+    );
+}
+
+/// The ship widget's rose: the ship from above with its weapon arcs, sails and the wind.
+#[allow(clippy::too_many_arguments)]
+fn ship_rose(p: &Painter, c: Pos2, r: f32, wind_rel: f32, wind: f32, sail: u8, weapons: &[WeaponPip], env: &HudEnv) {
+    let theme = env.theme;
     // The rose.
     p.circle_filled(c, r + 10.0, alpha(theme.ink, if env.settings.accessibility.high_contrast { 0.92 } else { 0.55 }));
     p.circle_stroke(c, r + 6.0, Stroke::new(2.0, alpha(theme.gold, 0.6)));
@@ -690,45 +774,6 @@ fn ship_widget(
     p.line_segment([from, to], Stroke::new(8.0, alpha(Color32::BLACK, 0.5)));
     p.line_segment([from, to], Stroke::new(5.0, wind_col));
     paint::arrow_head(p, to, 22.0, wa + PI, wind_col);
-    // Sail pips, speed, hull.
-    let tx = c.x + r + 30.0;
-    let label = ["Furled", "Half Sail", "Full Sail"][sail.min(2) as usize];
-    for i in 0..2 {
-        let q = Rect::from_center_size(pos2(tx + 10.0 + i as f32 * 26.0, c.y - 44.0), vec2(20.0, 28.0));
-        let lit = (i as u8) < sail;
-        p.rect_filled(q, 4.0, if lit { theme.parchment_light } else { alpha(theme.ink, 0.7) });
-        p.rect_stroke(q, 4.0, Stroke::new(2.0, theme.parchment), StrokeKind::Inside);
-    }
-    paint::text_shadowed(
-        p,
-        pos2(tx + 66.0, c.y - 44.0),
-        Align2::LEFT_CENTER,
-        label,
-        theme.bold(28.0),
-        theme.parchment_light,
-        0.8,
-    );
-    paint::text_shadowed(
-        p,
-        pos2(tx, c.y + 2.0),
-        Align2::LEFT_CENTER,
-        &format!("{knots:.1} kn"),
-        theme.bold(34.0),
-        theme.gold,
-        0.8,
-    );
-    let bar = Rect::from_min_size(pos2(tx + 62.0, c.y + 58.0), vec2(200.0, 16.0));
-    paint::text_shadowed(p, pos2(tx, bar.center().y), Align2::LEFT_CENTER, "Hull", theme.body(26.0), theme.parchment, 0.8);
-    p.rect_filled(bar.expand(3.0), 4.0, alpha(Color32::BLACK, 0.6));
-    let hcol = if hull < 0.3 { theme.danger(env.settings.accessibility.colorblind) } else { theme.parchment_light };
-    p.rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * hull.clamp(0.0, 1.0), bar.height())), 2.0, hcol);
-    p.text(
-        bar.right_center() + vec2(12.0, 0.0),
-        Align2::LEFT_CENTER,
-        format!("{}%", (hull * 100.0).round() as i32),
-        theme.bold(24.0),
-        theme.parchment,
-    );
 }
 
 // ---------------------------------------------------------------- bottom centre
@@ -744,24 +789,28 @@ fn subtitles(p: &Painter, safe: Rect, list: &[Subtitle], env: &HudEnv) -> f32 {
     let size = acc.subtitle_size.points();
     let max_w = (safe.width() * 0.62).min(1300.0);
     for s in list.iter().rev().take(2) {
-        let mut job = egui::text::LayoutJob {
-            wrap: egui::text::TextWrapping { max_width: max_w, ..Default::default() },
-            ..Default::default()
-        };
-        job.halign = egui::Align::Center;
-        if acc.speaker_names && !s.speaker.is_empty() {
+        let speaker = (acc.speaker_names && !s.speaker.is_empty()).then(|| {
             let col = hex(&s.color).unwrap_or(theme.gold);
-            job.append(
-                &format!("{}: ", s.speaker),
-                0.0,
+            (
+                t!("front.hud.speaker", name = &s.speaker),
                 egui::TextFormat { font_id: theme.bold(size), color: col, ..Default::default() },
-            );
-        }
-        job.append(
-            &s.text,
-            0.0,
-            egui::TextFormat { font_id: theme.body(size), color: theme.parchment_light, ..Default::default() },
-        );
+            )
+        });
+        let body = egui::TextFormat { font_id: theme.body(size), color: theme.parchment_light, ..Default::default() };
+        let job = if crate::rtl::on() {
+            rtl_subtitle(p, speaker, &s.text, body, max_w)
+        } else {
+            let mut job = egui::text::LayoutJob {
+                wrap: egui::text::TextWrapping { max_width: max_w, ..Default::default() },
+                ..Default::default()
+            };
+            job.halign = egui::Align::Center;
+            if let Some((name, format)) = speaker {
+                job.append(&name, 0.0, format);
+            }
+            job.append(&s.text, 0.0, body);
+            job
+        };
         let galley = p.layout_job(job);
         let sz = galley.size();
         let box_r = Rect::from_center_size(pos2(safe.center().x, bottom - sz.y * 0.5 - 12.0), sz + vec2(40.0, 24.0));
@@ -771,6 +820,30 @@ fn subtitles(p: &Painter, safe: Rect, list: &[Subtitle], env: &HudEnv) -> f32 {
         bottom = box_r.top() - 10.0;
     }
     bottom
+}
+
+/// A subtitle in a right-to-left language: broken into rows by the kit (egui would wrap the run
+/// from its visual left), the speaker's name at the start (right) of the first row.
+fn rtl_subtitle(
+    p: &Painter,
+    speaker: Option<(String, egui::TextFormat)>,
+    text: &str,
+    body: egui::TextFormat,
+    max_w: f32,
+) -> egui::text::LayoutJob {
+    let name_w = speaker.as_ref().map(|(n, f)| paint::text_size(p, n, f.font_id.clone()).x).unwrap_or(0.0);
+    let rows = paint::rtl_rows(p, text, &body.font_id, (max_w - name_w).max(max_w * 0.3), max_w);
+    let mut job = egui::text::LayoutJob { halign: egui::Align::Center, ..Default::default() };
+    // A row's runs go left to right: the text first, then the name at its right (its trailing
+    // space, at the run's visual left, parts them).
+    job.append(rows.first().map(String::as_str).unwrap_or(""), 0.0, body.clone());
+    if let Some((name, format)) = speaker {
+        job.append(&name, 0.0, format);
+    }
+    if rows.len() > 1 {
+        job.append(&format!("\n{}", rows[1..].join("\n")), 0.0, body);
+    }
+    job
 }
 
 fn bars(p: &Painter, safe: Rect, bottom: f32, items: &[HudItem], env: &HudEnv) {
@@ -1052,7 +1125,14 @@ fn overlay(p: &Painter, scr: Rect, safe: Rect, o: &Overlay, ui: &UiModel, env: &
                 p,
                 scr,
                 safe,
-                &nav_hints(&[(Nav::Left, "Choose"), (Nav::Confirm, "Take"), (Nav::Back, "Leave")], env.family),
+                &nav_hints(
+                    &[
+                        (Nav::Left, t!("front.hint.choose").as_str()),
+                        (Nav::Confirm, t!("front.hint.take").as_str()),
+                        (Nav::Back, t!("front.hint.leave").as_str()),
+                    ],
+                    env.family,
+                ),
                 env.family,
                 theme,
             );
@@ -1071,29 +1151,27 @@ fn overlay(p: &Painter, scr: Rect, safe: Rect, o: &Overlay, ui: &UiModel, env: &
                 theme,
                 Some(*cursor),
             );
-            hint_bar(p, scr, safe, &map_hints(env.family, false, "Close"), env.family, theme);
+            hint_bar(p, scr, safe, &map_hints(env.family, false, &t!("front.hint.close")), env.family, theme);
         }
-        Overlay::Cinematic { skip } => {
+        Overlay::Cinematic { skip } => mirrored(p, scr, || {
             let g = glyph::glyph_for_action(env.bindings, "drop", env.family);
             let font = theme.bold(28.0);
             let gh = 40.0;
             let c = pos2(safe.right() - 40.0, scr.bottom() - scr.height() * 0.055);
-            let label = "Hold to skip";
-            let tw = paint::text_size(p, label, font.clone()).x;
+            let label = t!("front.hud.skip");
             paint::text_shadowed(
                 p,
                 pos2(c.x - 40.0, c.y),
                 Align2::RIGHT_CENTER,
-                label,
+                &label,
                 font,
                 alpha(theme.parchment_light, 0.9),
                 0.8,
             );
-            let _ = tw;
             glyph::paint(p, c, gh, &g, env.family, theme);
             p.circle_stroke(c, 30.0, Stroke::new(4.0, alpha(theme.parchment, 0.3)));
             paint::arc_band(p, c, 30.0, 5.0, 0.0, skip.clamp(0.0, 1.0) * TAU, theme.amber_bright);
-        }
+        }),
     }
 }
 
@@ -1218,7 +1296,14 @@ fn wheel(p: &Painter, scr: Rect, safe: Rect, slots: &[Tile], selected: usize, en
     }
     let choose = if env.family == GlyphFamily::Keyboard { Glyph::MouseMove } else { Glyph::RightStick };
     let release = glyph::glyph_for_action(env.bindings, "tools", env.family);
-    hint_bar(p, scr, safe, &[Hint::new(vec![choose], "Choose"), Hint::new(vec![release], "Release")], env.family, theme);
+    hint_bar(
+        p,
+        scr,
+        safe,
+        &[Hint::new(vec![choose], &t!("front.hint.choose")), Hint::new(vec![release], &t!("front.hint.release"))],
+        env.family,
+        theme,
+    );
 }
 
 fn results(p: &Painter, scr: Rect, safe: Rect, r: &Results, env: &HudEnv) {
@@ -1229,6 +1314,27 @@ fn results(p: &Painter, scr: Rect, safe: Rect, r: &Results, env: &HudEnv) {
         pos2(safe.right() - safe.width() * 0.06, safe.bottom() - 168.0),
     );
     paint::panel(p, panel, theme, 0x9e5);
+    // The panel's columns mirror; the game's choices below keep their order.
+    mirrored(p, scr, || results_columns(p, panel, r, theme));
+    // Choices.
+    if !r.tiles.is_empty() {
+        choice_buttons(p, pos2(panel.center().x, panel.bottom() - 84.0), &r.tiles, r.focus, env);
+    }
+    hint_bar(
+        p,
+        scr,
+        safe,
+        &nav_hints(
+            &[(Nav::Left, t!("front.hint.choose").as_str()), (Nav::Confirm, t!("front.hint.select").as_str())],
+            env.family,
+        ),
+        env.family,
+        theme,
+    );
+}
+
+/// The results panel's title, pour ring, checklist and stats.
+fn results_columns(p: &Painter, panel: Rect, r: &Results, theme: &Theme) {
     let title_r = p.text(
         pos2(panel.center().x, panel.top() + 42.0),
         Align2::CENTER_TOP,
@@ -1249,18 +1355,18 @@ fn results(p: &Painter, scr: Rect, safe: Rect, r: &Results, env: &HudEnv) {
     p.text(
         rc + vec2(0.0, -10.0),
         Align2::CENTER_CENTER,
-        format!("{}%", r.pour.round() as i32),
+        t!("front.unit.percent", value = r.pour.round() as i32),
         theme.display(96.0),
         theme.parchment_light,
     );
-    p.text(rc + vec2(0.0, 58.0), Align2::CENTER_CENTER, "POUR", theme.bold(28.0), theme.gold);
+    p.text(rc + vec2(0.0, 58.0), Align2::CENTER_CENTER, t!("front.results.pour"), theme.bold(28.0), theme.gold);
     if r.pour >= 100.0 {
-        p.text(rc + vec2(0.0, rr + 50.0), Align2::CENTER_TOP, "Full Pour!", theme.display(48.0), theme.amber);
+        p.text(rc + vec2(0.0, rr + 50.0), Align2::CENTER_TOP, t!("front.results.full_pour"), theme.display(48.0), theme.amber);
     }
     // Checklist (middle).
     let cx = panel.left() + panel.width() * 0.38;
     let mut y = panel.top() + 190.0;
-    p.text(pos2(cx, y), Align2::LEFT_TOP, "Full Pour", theme.display(48.0), theme.ink);
+    p.text(pos2(cx, y), Align2::LEFT_TOP, t!("front.objectives.full_pour"), theme.display(48.0), theme.ink);
     y += 70.0;
     for (text, done) in r.checklist.iter().take(6) {
         let bx = Rect::from_min_size(pos2(cx, y + 4.0), Vec2::splat(30.0));
@@ -1287,11 +1393,6 @@ fn results(p: &Painter, scr: Rect, safe: Rect, r: &Results, env: &HudEnv) {
         p.hline(sx..=sx + sw, y + 42.0, Stroke::new(1.0, alpha(theme.rope_dark, 0.35)));
         y += 52.0;
     }
-    // Choices.
-    if !r.tiles.is_empty() {
-        choice_buttons(p, pos2(panel.center().x, panel.bottom() - 84.0), &r.tiles, r.focus, env);
-    }
-    hint_bar(p, scr, safe, &nav_hints(&[(Nav::Left, "Choose"), (Nav::Confirm, "Select")], env.family), env.family, theme);
 }
 
 /// Wide buttons in a row (results' choices).
@@ -1362,10 +1463,11 @@ pub fn map_hints(family: GlyphFamily, legend: bool, back: &str) -> Vec<Hint> {
     } else {
         vec![Glyph::Pad(PadButton::LeftTrigger2), Glyph::Pad(PadButton::RightTrigger2)]
     };
+    let legend = if legend { t!("front.hint.hide_legend") } else { t!("front.hint.legend") };
     vec![
-        Hint::new(pan, "Pan"),
-        Hint::new(zoom, "Zoom"),
-        Hint::nav(Nav::Context, if legend { "Hide Legend" } else { "Legend" }, family),
+        Hint::new(pan, &t!("front.hint.pan")),
+        Hint::new(zoom, &t!("front.hint.zoom")),
+        Hint::nav(Nav::Context, &legend, family),
         Hint::nav(Nav::Back, back, family),
     ]
 }
@@ -1376,8 +1478,13 @@ pub fn nav_hints(list: &[(Nav, &str)], family: GlyphFamily) -> Vec<Hint> {
 }
 
 /// The bottom hint bar ("✕ Select  ◯ Back  L1/R1 Tabs") with the device's glyphs,
-/// right-aligned in the safe area over a soft dark band. Returns the bar's rect.
+/// right-aligned in the safe area over a soft dark band (left-aligned, read from the right, in
+/// a right-to-left language). Returns the bar's rect as drawn left to right.
 pub fn hint_bar(p: &Painter, scr: Rect, safe: Rect, hints: &[Hint], family: GlyphFamily, theme: &Theme) -> Rect {
+    mirrored(p, scr, || hint_row(p, scr, safe, hints, family, theme))
+}
+
+fn hint_row(p: &Painter, scr: Rect, safe: Rect, hints: &[Hint], family: GlyphFamily, theme: &Theme) -> Rect {
     let gh = 46.0;
     let y = safe.bottom() - gh * 0.5;
     let band = Rect::from_min_max(pos2(scr.left(), y - gh * 0.5 - 30.0), scr.max);

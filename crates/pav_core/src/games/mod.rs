@@ -6,6 +6,12 @@
 //! (`shardfall --scene <key>`) and the browser (`?scene=<key>`). `starter.rs` is the template
 //! to copy; `docs/MAKE_A_GAME.md` is the guide. Shardfall (`crate::arpg`) predates this hook and
 //! keeps its own.
+//!
+//! A game takes part in 52in1 sessions (AI Hub Session Protocol v1) with
+//! [`Entry::with_session`]: its parallel round and its moments ([`SessionInfo`]), and its
+//! standing each frame ([`Game::session_status`], [`Game::moment_outcome`]), decided in the
+//! simulation. The app runs the round around them (`pav_app::session`; docs/AI_HUB.md, "Games
+//! on the hook").
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -88,6 +94,14 @@ pub trait Game: Clone + Serialize + DeserializeOwned + Send + Sync + 'static {
         Vec::new()
     }
 
+    /// Prompts along the bottom of the screen: `(action, what it does)`. The engine draws each
+    /// action as the device the player used last shows it (a DualSense's ✕, Xbox's A, a key, a
+    /// mouse button; nothing on a touch screen, whose controls are on screen). Actions are
+    /// `pav_ui::controls`'s words: `move`, `jump`, `interact`, `confirm`, `back`, `menu`...
+    fn prompts(&self, _sim: &Sim) -> Vec<(&'static str, String)> {
+        Vec::new()
+    }
+
     /// The game's state for tools and tests (`play`), as JSON.
     fn status(&self, _sim: &Sim) -> serde_json::Value {
         serde_json::Value::Null
@@ -154,6 +168,160 @@ pub trait Game: Clone + Serialize + DeserializeOwned + Send + Sync + 'static {
     fn command(&mut self, _sim: &mut Sim, _name: &str, _args: &serde_json::Value) -> Option<Result<serde_json::Value, String>> {
         None
     }
+
+    // ---- hook v3: 52in1 sessions ([`SessionInfo`]). Read-only, once per published frame.
+
+    /// In a session's round (a scene [`SessionInfo`] names): the player's standing, decided in
+    /// the simulation. None outside a session round (the default: the game takes no part).
+    fn session_status(&self, _sim: &Sim) -> Option<SessionStatus> {
+        None
+    }
+
+    /// In a session's moment: Some(true) once the player has cleared it, Some(false) once
+    /// failed, decided in the simulation (so every copy and every replay agree). None while it
+    /// is going, and outside a moment (the default).
+    fn moment_outcome(&self, _sim: &Sim) -> Option<bool> {
+        None
+    }
+}
+
+// ---------------------------------------------------------------- 52in1 sessions
+
+/// The Session Protocol's verbs: what the player does in a moment (`hub:moment`).
+pub const MOMENT_VERBS: [&str; 30] = [
+    "aim", "balance", "block", "build", "catch", "climb", "collect", "defeat", "defend", "destroy", "dodge", "drift", "escape",
+    "find", "fly", "hide", "hit", "jump", "land", "park", "race", "reach", "score", "shoot", "sneak", "solve", "steer", "stop",
+    "survive", "throw",
+];
+
+/// One of a game's moments (AI Hub Session Protocol v1, "Moments"): a short stretch of the
+/// game with one goal, the same on every copy, cleared or failed in seconds. The hub deals
+/// three in a row and loads the game afresh for each.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MomentDef {
+    /// Its name in the game: lowercase letters, digits and hyphens, at most 24.
+    pub id: String,
+    /// What the player does: one of [`MOMENT_VERBS`].
+    pub verb: String,
+    /// How long it lasts: 3 to 60.
+    pub seconds: u32,
+    /// What clears it, in English, as the page's `hub:moment` tag says it (at most 60).
+    pub goal_en: String,
+    /// The scene that builds it (`load scene=`); the app builds it from
+    /// [`session_seed`]`(round seed, id)`, so every copy sets it up the same.
+    pub scene: String,
+    /// The goal is to last until the time runs out (survive, hold out): a moment still going at
+    /// time-up is cleared. Otherwise (the usual) it is failed.
+    #[serde(default)]
+    pub lasts: bool,
+}
+
+impl MomentDef {
+    /// The `hub:moment` tag's content: `ID VERB SECONDS GOAL`.
+    pub fn tag(&self) -> String {
+        format!("{} {} {} {}", self.id, self.verb, self.seconds, self.goal_en)
+    }
+
+    /// The protocol's rules for one moment.
+    pub fn check(&self) -> Result<(), String> {
+        let id_ok = !self.id.is_empty()
+            && self.id.len() <= 24
+            && self.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        if !id_ok {
+            return Err(format!("moment '{}': the id is 1-24 of a-z, 0-9 and '-'", self.id));
+        }
+        if !MOMENT_VERBS.contains(&self.verb.as_str()) {
+            return Err(format!(
+                "moment '{}': '{}' is not one of the protocol's verbs ({})",
+                self.id,
+                self.verb,
+                MOMENT_VERBS.join(", ")
+            ));
+        }
+        if !(3..=60).contains(&self.seconds) {
+            return Err(format!("moment '{}': {} s (3 to 60)", self.id, self.seconds));
+        }
+        let n = self.goal_en.chars().count();
+        if n == 0 || n > 60 {
+            return Err(format!("moment '{}': the goal is {n} characters (1 to 60)", self.id));
+        }
+        if self.scene.is_empty() {
+            return Err(format!("moment '{}': no scene", self.id));
+        }
+        Ok(())
+    }
+}
+
+/// A game's part in 52in1 sessions (AI Hub Session Protocol v1; docs/AI_HUB.md, "Games on the
+/// hook"), given with [`Entry::with_session`]. When the hub opens the page for a session and its
+/// start scene is this game, the app (`pav_app::session`) skips the front end and plays the
+/// round the hub deals: the parallel round, or one moment. The game reports through
+/// [`Game::session_status`] and [`Game::moment_outcome`].
+#[derive(Clone, Debug)]
+pub struct SessionInfo {
+    /// The parallel round's scene from a seed ([`session_seed`] of the round's seed): every
+    /// copy gets the same seed, so the same round. The round's result is the time to finish it.
+    pub parallel: fn(u64) -> String,
+    /// How many minutes a round takes (`hub:session-minutes`).
+    pub minutes: u32,
+    /// The moments (at least five for a new game on the wall, `hub:moment`).
+    pub moments: Vec<MomentDef>,
+}
+
+impl SessionInfo {
+    pub fn moment(&self, id: &str) -> Option<&MomentDef> {
+        self.moments.iter().find(|m| m.id == id)
+    }
+
+    /// The protocol's rules: valid moments with distinct ids, and none or at least five.
+    pub fn check(&self) -> Result<(), String> {
+        for (i, m) in self.moments.iter().enumerate() {
+            m.check()?;
+            if self.moments[..i].iter().any(|o| o.id == m.id) {
+                return Err(format!("moment '{}' is named twice", m.id));
+            }
+        }
+        if !self.moments.is_empty() && self.moments.len() < 5 {
+            return Err(format!("{} moments: a new game gives at least five", self.moments.len()));
+        }
+        if self.minutes == 0 {
+            return Err("a round of 0 minutes".into());
+        }
+        Ok(())
+    }
+}
+
+/// A player's standing in a session's round ([`Game::session_status`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SessionStatus {
+    /// How far through the round, 0 to 1 (the hub's progress score; higher is ahead).
+    pub progress: f32,
+    /// The standing in words for the hub's scoreboard, in the language in use.
+    pub label: String,
+    /// The round is over for this player: Some(true) finished (parallel: its time is the
+    /// result), Some(false) out of it for good. None while it is going.
+    pub finished: Option<bool>,
+}
+
+/// What a frame carries of a session's round (`PlayFrame::session`): the game's standing and,
+/// in a moment, its outcome.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SessionFrame {
+    pub status: SessionStatus,
+    pub moment: Option<bool>,
+}
+
+/// The seed a session's round is built from: the hub's round seed (the same on every copy) and
+/// a label (a moment's id, "parallel"), so each moment of a round has numbers of its own.
+pub fn session_seed(seed: u64, label: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in label.bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+    }
+    let mut x = seed ^ h;
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
 }
 
 /// One line of [`GAMES`]: made with [`entry`].
@@ -167,14 +335,31 @@ pub struct Entry {
     /// The app's front end for this game (title, menus, attract playlist, banks): a game with
     /// one starts on its title screen when it is the start scene.
     pub front_end: Option<fn() -> FrontEndInfo>,
+    /// The game's line book (AI Hub Languages v1, `crate::lines`): every word its players read,
+    /// by id. None: the game has no book (its text isn't translatable yet).
+    pub lines: Option<fn() -> crate::lines::Book>,
+    /// The game's part in 52in1 sessions ([`SessionInfo`]). None: it takes no part.
+    pub session: Option<fn() -> SessionInfo>,
 }
 
 /// A [`GAMES`] line (or a [`register`] argument) for the game type `G`.
 pub const fn entry<G: Game>(about: &'static str, build: fn(&mut Sim, Option<&str>) -> Result<()>) -> Entry {
-    Entry { key: G::KEY, about, build, load: load_as::<G>, front_end: None }
+    Entry { key: G::KEY, about, build, load: load_as::<G>, front_end: None, lines: None, session: None }
 }
 
 impl Entry {
+    /// Gives the game a part in 52in1 sessions: its parallel round and its moments.
+    pub const fn with_session(mut self, f: fn() -> SessionInfo) -> Self {
+        self.session = Some(f);
+        self
+    }
+
+    /// Gives the game its line book (`crate::lines::set_source` uses it when the game runs).
+    pub const fn with_lines(mut self, f: fn() -> crate::lines::Book) -> Self {
+        self.lines = Some(f);
+        self
+    }
+
     /// Gives the game a front end (title screen, menus, attract mode).
     pub const fn with_front_end(mut self, f: fn() -> FrontEndInfo) -> Self {
         self.front_end = Some(f);
@@ -233,6 +418,9 @@ impl GameBox {
     pub fn hud(&self, sim: &Sim) -> Vec<String> {
         self.0.hud(sim)
     }
+    pub fn prompts(&self, sim: &Sim) -> Vec<(&'static str, String)> {
+        self.0.prompts(sim)
+    }
 
     pub fn status(&self, sim: &Sim) -> serde_json::Value {
         self.0.status(sim)
@@ -265,6 +453,16 @@ impl GameBox {
 
     pub fn restore(&mut self, v: &serde_json::Value) {
         self.0.restore(v)
+    }
+
+    /// The player's standing in a session's round (None outside one).
+    pub fn session_status(&self, sim: &Sim) -> Option<SessionStatus> {
+        self.0.session_status(sim)
+    }
+
+    /// A session's moment: decided (Some) or still going (None).
+    pub fn moment_outcome(&self, sim: &Sim) -> Option<bool> {
+        self.0.moment_outcome(sim)
     }
 }
 
@@ -306,6 +504,7 @@ trait DynGame: Send + Sync {
     fn pre(&mut self, sim: &mut Sim, input: &InputFrame, dt: f32, events: &mut Vec<SimEvent>) -> BTreeMap<EntityId, InputFrame>;
     fn post(&mut self, sim: &mut Sim, dt: f32, events: &mut Vec<SimEvent>);
     fn hud(&self, sim: &Sim) -> Vec<String>;
+    fn prompts(&self, sim: &Sim) -> Vec<(&'static str, String)>;
     fn status(&self, sim: &Sim) -> serde_json::Value;
     fn outcome(&self) -> Outcome;
     fn bot(&self, sim: &Sim) -> InputFrame;
@@ -315,6 +514,8 @@ trait DynGame: Send + Sync {
     fn progress(&self) -> Option<serde_json::Value>;
     fn restore(&mut self, v: &serde_json::Value);
     fn command(&mut self, sim: &mut Sim, name: &str, args: &serde_json::Value) -> Option<Result<serde_json::Value, String>>;
+    fn session_status(&self, sim: &Sim) -> Option<SessionStatus>;
+    fn moment_outcome(&self, sim: &Sim) -> Option<bool>;
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
 }
@@ -338,6 +539,9 @@ impl<G: Game> DynGame for G {
     fn hud(&self, sim: &Sim) -> Vec<String> {
         Game::hud(self, sim)
     }
+    fn prompts(&self, sim: &Sim) -> Vec<(&'static str, String)> {
+        Game::prompts(self, sim)
+    }
     fn status(&self, sim: &Sim) -> serde_json::Value {
         Game::status(self, sim)
     }
@@ -357,6 +561,8 @@ impl<G: Game> DynGame for G {
             atmosphere: Game::atmosphere(self, sim),
             audio: Game::audio(self, sim),
             effects: Game::effects(self, sim),
+            session: Game::session_status(self, sim)
+                .map(|status| SessionFrame { status, moment: Game::moment_outcome(self, sim) }),
         }
     }
     fn tunables(&mut self, v: &mut dyn ParamVisitor) {
@@ -373,6 +579,12 @@ impl<G: Game> DynGame for G {
     }
     fn command(&mut self, sim: &mut Sim, name: &str, args: &serde_json::Value) -> Option<Result<serde_json::Value, String>> {
         Game::command(self, sim, name, args)
+    }
+    fn session_status(&self, sim: &Sim) -> Option<SessionStatus> {
+        Game::session_status(self, sim)
+    }
+    fn moment_outcome(&self, sim: &Sim) -> Option<bool> {
+        Game::moment_outcome(self, sim)
     }
     fn as_any(&self) -> &dyn Any {
         self
@@ -398,6 +610,16 @@ impl Sim {
         self.play().map(|g| g.bot(self)).unwrap_or_default()
     }
 
+    /// The running game's standing in a session's round (None outside one, or without a game).
+    pub fn session_status(&self) -> Option<SessionStatus> {
+        self.play().and_then(|g| g.session_status(self))
+    }
+
+    /// The running game's moment: decided (Some) or still going, or no moment (None).
+    pub fn moment_outcome(&self) -> Option<bool> {
+        self.play().and_then(|g| g.moment_outcome(self))
+    }
+
     pub(crate) fn play_pre(&mut self, input: &InputFrame, dt: f32, events: &mut Vec<SimEvent>) -> BTreeMap<EntityId, InputFrame> {
         let Some(mut g) = self.state.play.take() else { return BTreeMap::new() };
         let out = g.0.pre(self, input, dt, events);
@@ -421,6 +643,10 @@ impl Sim {
 
     pub(crate) fn play_hud(&self) -> Vec<String> {
         self.play().map(|g| g.hud(self)).unwrap_or_default()
+    }
+
+    pub(crate) fn play_prompts(&self) -> Vec<(String, String)> {
+        self.play().map(|g| g.prompts(self).into_iter().map(|(a, w)| (a.to_string(), w)).collect()).unwrap_or_default()
     }
 
     /// Plays the running game with its bot until it is won or lost, or `ticks` pass.
