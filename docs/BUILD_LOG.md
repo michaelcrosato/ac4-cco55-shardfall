@@ -65,7 +65,10 @@ build on 52in1.
   its nightly replaces a build: the old page and strip out, the new one in with the old date (the
   slug, votes and place in Newest kept), 686 lines and the catalogue entry translated into nine
   languages (Sonnet 5.5 at medium, $5.37), `pnpm test` green on Node 24, hub-check's six session
-  cases passed on the final page; 52in1 `6337bdc0`, live (the old address answers 404).
+  cases passed on the final page; 52in1 `6337bdc0`, live (the old address answers 404). Its
+  page replaced again from `main` after #12 (a tap clicks when it lifts), same name and date:
+  52in1 `d7a649be`, live; its 686 lines retranslated ($5.29: a game's translations live in its
+  page, so a freshly packaged page starts with none).
 
 **Verified**
 - `scripts/check.sh --full`: all green, 800 tests (each Round x 5 seeds, the Tab x 3, every
