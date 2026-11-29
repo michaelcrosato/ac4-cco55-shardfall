@@ -15,6 +15,7 @@
 //!   drydock.toml), also in `names`;
 //! - `ship.<class>`: ship classes;
 //! - `binding.<name>`: an action's label on the button layout page (bindings.toml).
+//! - `touch.<word>`: a touch button's word on phones (bindings.toml `[touch]`).
 //! - `drydock.station.<key>.name`, `.learn`, `.pad.<effect>`: the Drydock's stations.
 //!
 //! In code, data text is shown through [`data_line`]: the translation when there is one, else
@@ -28,7 +29,7 @@ use toml::Value;
 
 /// The ids `book` makes from data, as patterns (`{}` is a key or a name from the data, or a
 /// number from 1): every `data_line` id has one of these shapes.
-pub const DATA_LINES: [&str; 21] = [
+pub const DATA_LINES: [&str; 22] = [
     "speaker.{}",
     "dialog.{}",
     "bark.{}.{}",
@@ -50,6 +51,7 @@ pub const DATA_LINES: [&str; 21] = [
     "drydock.station.{}.learn",
     "drydock.station.{}.pad.{}",
     "binding.{}",
+    "touch.{}",
 ];
 
 /// The game's book: the hand-written lines first, then those made from data (the file wins
@@ -362,6 +364,26 @@ fn add_data_lines(b: &mut Book) {
                     label,
                     Some("What a button does, on the button layout page (· separates its uses in different places)."),
                 );
+            }
+        }
+    }
+    // Touch play's buttons on phones (pav_front's `touch::ButtonDef::label_id`).
+    if let Some(bf) = file("bindings.toml") {
+        let sets = bf.get("touch").and_then(|t| t.get("set")).and_then(Value::as_array).into_iter().flatten();
+        for set in sets {
+            for key in ["button", "minor"] {
+                for btn in set.get(key).and_then(Value::as_array).into_iter().flatten() {
+                    if let Some(label) = str_of(btn, "label") {
+                        let id: String =
+                            label.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+                        b.add(
+                            format!("touch.{id}"),
+                            label,
+                            Some("A touch button's word on a phone: one short word, inside a round button."),
+                        );
+                        b.max.entry(format!("touch.{id}")).or_insert(9);
+                    }
+                }
             }
         }
     }

@@ -121,3 +121,44 @@ bit = 20
 label = "Map"
 pad = ["Touchpad", "Select"]
 keys = ["KeyM"]
+
+# Touch play on phones and tablets (pav_front::touch): an add-on the pad, keyboard and mouse
+# never see. The floating stick sits where the left thumb lands (pushed to its rim it runs), a
+# drag elsewhere looks, the game's prompts pop up as buttons, and a flick dismisses a toast, a
+# subtitle, a banner or the objective. While the player plays by touch the app holds
+# `assist_bit` (not an action: no device binds it): the game's assists read it (game.rs,
+# `b::TOUCH`), so they never touch pad or keyboard play, and replays keep them.
+[touch]
+assist_bit = 21
+run = "sprint"
+confirm = "jump"
+skip = "drop"
+map = "map"
+
+[[touch.set]]
+when = "foot"
+button = [
+	{ action = "attack", label = "Attack" },
+	{ action = "jump", label = "Jump" },
+	{ action = "interact", label = "Use" },
+	{ action = "drop", label = "Dodge" },
+	{ action = "crouch", label = "Sneak", toggle = true },
+]
+minor = [
+	{ action = "fire", label = "Pistol" },
+	{ action = "heal", label = "Grog" },
+	{ action = "gull", label = "Gull" },
+]
+
+[[touch.set]]
+when = "ship"
+button = [
+	{ action = "fire", label = "Fire" },
+	{ action = "attack", label = "Swivel" },
+	{ action = "sprint", label = "Ram" },
+	{ action = "interact", label = "Brace" },
+	{ action = "tools", label = "Spyglass" },
+]
+minor = [
+	{ action = "heal", label = "Repair" },
+]

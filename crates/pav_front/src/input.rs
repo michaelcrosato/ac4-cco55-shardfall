@@ -62,7 +62,8 @@ pub struct UiInput {
     pub zoom: f32,
     /// The device family that produced the last input (glyphs follow it).
     pub device: GlyphFamily,
-    /// This frame's input came from a touch screen (mobile: doesn't exit attract mode).
+    /// This frame's input came from a touch screen (a phone's tap leaves attract mode only off
+    /// the ☰ button).
     pub touch: bool,
     /// The browser hasn't allowed audio yet (shows "press any key to enable sound").
     pub audio_locked: bool,

@@ -1198,7 +1198,9 @@ fn aim_target(g: &BlackTap, sim: &Sim, eye: Vec3, dir: Vec3, range: f32) -> Opti
         let d = p + Vec3::Y - eye;
         sim.raycast(eye, d, d.length() - 0.4, None).is_none()
     };
-    pav_kit::combat::pistol_lock(eye, dir, 25.0, range, &cands, &visible).map(EntityId)
+    // By touch (aiming by a drag is rough) the lock's cone widens: an aim assist.
+    let cone = if g.touch { 40.0 } else { 25.0 };
+    pav_kit::combat::pistol_lock(eye, dir, cone, range, &cands, &visible).map(EntityId)
 }
 
 fn pistol(g: &mut BlackTap, sim: &mut Sim, aimed: bool, events: &mut Vec<SimEvent>) {

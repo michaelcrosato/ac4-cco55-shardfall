@@ -7,9 +7,10 @@
 //!
 //! ## Coordinates
 //! Everything is designed in points at 1080p. Set
-//! `ctx.set_pixels_per_point(screen_height_px / 1080.0)`: the screen is then
-//! (1080 × aspect) × 1080 points and the UI scales with screen height. A 5% safe-area margin is
-//! respected ([`Theme::safe_area`]). Pointer positions in [`input::UiInput`] are in points.
+//! `ctx.set_pixels_per_point(`[`pixels_per_point`]`(w, h))`: the screen's shorter side is then
+//! 1080 points (a landscape screen is (1080 × aspect) × 1080, a portrait phone 1080 × (1080 /
+//! aspect)), so text keeps its size when a phone turns. A 5% safe-area margin is respected
+//! ([`Theme::safe_area`]). Pointer positions in [`input::UiInput`] are in points.
 //!
 //! ## Driving it from the app, every frame
 //! ```ignore
@@ -47,7 +48,7 @@
 //! // Inside the egui pass:
 //! let env = HudEnv { theme: &theme, bindings: &bindings, family: input.device,
 //!                    settings: fe.settings(), proj: Projector { view_proj, size: screen_pts },
-//!                    time: clock };
+//!                    time: clock, touch: touch.insets() };    // None without touch play
 //! fe.draw(&egui_ctx, frame, &env);                        // HUD + current screen
 //! ```
 //! `FrontEnd::draw` must follow `update` each frame: it lays out the focusable items whose
@@ -62,8 +63,9 @@
 //! - Attract segments count time only after [`FrontEnd::on_scene_loaded`] (a 30 s watchdog
 //!   carries on if it never comes). A segment ends on `frame.ui.demo.done` or its `seconds`.
 //! - `UiInput.any` from a real device in attract mode returns to the title on that same
-//!   update, consumed. On a phone (`Platform::mobile`) touch never exits; a keyboard or pad
-//!   does, and the front end then behaves as desktop.
+//!   update, consumed. On a phone (`Platform::mobile`) a tap on the game does too (the ☰
+//!   button opens the phone menu instead); a keyboard or pad makes it behave as desktop. Touch
+//!   play's controls are [`touch`]'s.
 //! - Esc should send `[Nav::Back, Nav::Start]`: after an input changes the screen the rest
 //!   of that frame's input is dropped, so it acts once (pause in play, back elsewhere).
 //! - In `Play`, only `Nav::Start` is used (pause); everything else is game input. The game's
@@ -109,6 +111,7 @@ pub mod raster;
 pub mod rtl;
 pub mod settings;
 pub mod theme;
+pub mod touch;
 
 mod samples;
 
@@ -120,6 +123,11 @@ pub use input::{Nav, UiInput};
 pub use samples::{sample_front_end_info, sample_overlays, sample_projector, sample_ui_model};
 pub use settings::Settings;
 pub use theme::Theme;
+
+/// Pixels per point for a screen of `w` × `h` pixels: its shorter side is 1080 points.
+pub fn pixels_per_point(w: f32, h: f32) -> f32 {
+    (w.min(h) / 1080.0).max(0.01)
+}
 
 use glam::{Mat4, Vec3, Vec4};
 

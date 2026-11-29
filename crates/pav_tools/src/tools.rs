@@ -123,6 +123,7 @@ pub static TOOLS: &[Tool] = &[
             arg("height", "integer", "default 1080"),
             arg("out", "string", "path"),
             arg("lang", "string", "language; tests: en-XA zh-XC ar-XB"),
+            arg("touch", "boolean", "screen=hud: the phone's touch controls over it"),
         ],
         run: crate::kit_tools::t_ui,
     },

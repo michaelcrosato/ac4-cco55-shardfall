@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Browser check for the single-file build (PLAN.md §15.5): headless Chromium with WebGPU on
-// SwiftShader opens the HTML from file:// and checks the front end through the page's
+// SwiftShader (its compositor on lavapipe's Vulkan) opens the HTML from file:// and checks the front end through the page's
 // `document.body.dataset.frontend` (the app writes its front-end mode there) and screenshots.
 //   desktop 960x540: title → 11 s untouched → attract (DEMO PLAY) → a key → title again
-//   phone 844x390 (isMobile, hasTouch): boots into attract → only ☰ → tap ☰ → its overlay
+//   phone 844x390 (isMobile, hasTouch): boots into attract → tap ☰ → its menu
+//   portrait 390x844: boots into attract → a tap → the title → a tap → the menu (touch play)
 // Console errors and page errors fail the check.
 //   node scripts/browser_check.mjs dist/<file>.html [out/browser]
 import { execSync } from 'node:child_process';
@@ -30,14 +31,20 @@ async function loadPlaywright() {
 }
 
 const { chromium } = await loadPlaywright();
+// Chrome 158 destroys a WebGPU device that draws to a canvas when its compositor runs on
+// SwiftShader; with ANGLE and the compositor on lavapipe's Vulkan it lives (BUILD_LOG 2026-11-29).
+// WebGPU itself still runs on SwiftShader.
 const args = [
   '--enable-unsafe-webgpu',
   '--enable-features=Vulkan',
-  '--use-vulkan=swiftshader',
-  '--use-angle=swiftshader',
+  '--use-vulkan=native',
+  '--use-angle=vulkan',
+  '--disable-vulkan-surface',
   '--ignore-gpu-blocklist',
 ];
-const browser = await chromium.launch({ headless: true, args });
+const lavapipe = '/usr/share/vulkan/icd.d/lvp_icd.json';
+const env = fs.existsSync(lavapipe) ? { ...process.env, VK_ICD_FILENAMES: lavapipe } : process.env;
+const browser = await chromium.launch({ headless: true, args, env });
 const url = pathToFileURL(path.resolve(file)).href;
 const results = [];
 let failed = false;
@@ -141,36 +148,45 @@ if (!process.argv.includes('--phone-only')) {
   await page.close();
 }
 
-// ---- phone
-{
-  const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+// ---- phones (isMobile, hasTouch): boot into attract; the ☰ button opens the phone menu; a tap
+// on the game goes to the title ("Tap to start") and a tap there opens the menu, where touch play
+// starts. Landscape (844x390) and portrait (390x844).
+for (const [name, viewport] of [['phone', { width: 844, height: 390 }], ['portrait', { width: 390, height: 844 }]]) {
+  const ctx = await browser.newContext({ viewport, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   page.setDefaultNavigationTimeout(180000);
-  const errors = watchConsole(page, 'phone');
+  const errors = watchConsole(page, name);
   await page.goto(url);
   const m1 = await waitMode(page, ['attract'], 180000);
-  report('phone boots into attract', m1 === 'attract', `mode=${m1}`);
+  report(`${name} boots into attract`, m1 === 'attract', `mode=${m1}`);
   await page.waitForTimeout(6000);
-  await shot(page, `${outDir}/phone_attract.png`);
-  // Touching the game does not leave attract.
+  await shot(page, `${outDir}/${name}_attract.png`);
   const cdp = await ctx.newCDPSession(page);
   const tap = async (x, y) => {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   };
-  await tap(420, 220);
-  await page.waitForTimeout(4000);
-  const m2 = await mode(page);
-  report('a tap on the game stays in attract', m2 === 'attract', `mode=${m2}`);
-  // The ☰ button: the app publishes its centre (CSS px) in data-menu-x/y.
-  const pos = await page.evaluate(() => [Number(document.body.dataset.menuX || 0), Number(document.body.dataset.menuY || 0)]);
-  const [mx, my] = pos[0] > 0 ? pos : [844 - 34, 34];
-  await tap(mx, my);
-  const m3 = await waitMode(page, ['mobile_menu'], 20000);
-  report('tap ☰ → the minimal overlay', m3 === 'mobile_menu', `mode=${m3} (tapped ${mx},${my})`);
-  await page.waitForTimeout(3000);
-  await shot(page, `${outDir}/phone_menu.png`);
-  report('phone: no console errors', errors.length === 0, errors.slice(0, 5).join(' | '));
+  if (name === 'phone') {
+    // The ☰ button: the app publishes its centre (CSS px) in data-menu-x/y.
+    const pos = await page.evaluate(() => [Number(document.body.dataset.menuX || 0), Number(document.body.dataset.menuY || 0)]);
+    const [mx, my] = pos[0] > 0 ? pos : [viewport.width - 34, 34];
+    await tap(mx, my);
+    const m2 = await waitMode(page, ['mobile_menu'], 20000);
+    report('tap ☰ → the phone menu', m2 === 'mobile_menu', `mode=${m2} (tapped ${mx},${my})`);
+    await page.waitForTimeout(3000);
+    await shot(page, `${outDir}/phone_menu.png`);
+  } else {
+    // A tap on the game: the title, then the menu.
+    await tap(viewport.width / 2, viewport.height * 0.6);
+    const m2 = await waitMode(page, ['title'], 30000);
+    report('portrait: a tap on the game → the title', m2 === 'title', `mode=${m2}`);
+    // At once: a screenshot takes longer than the title's 10 s idle here (a software GPU).
+    await tap(viewport.width / 2, viewport.height * 0.6);
+    const m3 = await waitMode(page, ['menu'], 30000);
+    report('portrait: a tap on the title → the menu', m3 === 'menu', `mode=${m3}`);
+    await shot(page, `${outDir}/portrait_menu.png`);
+  }
+  report(`${name}: no console errors`, errors.length === 0, errors.slice(0, 5).join(' | '));
   await ctx.close();
 }
 

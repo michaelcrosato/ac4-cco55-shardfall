@@ -134,7 +134,7 @@ impl FrontEnd {
     }
 
     fn hints(&self, d: &D, list: &[(Nav, String)]) {
-        if self.suppress_hints {
+        if self.suppress_hints || self.touched {
             return;
         }
         let list: Vec<(Nav, &str)> = list.iter().map(|(n, l)| (*n, l.as_str())).collect();
@@ -211,7 +211,9 @@ impl FrontEnd {
             alpha(t.ink, 0.65),
             Color32::TRANSPARENT,
         );
-        let pieces = if d.family == GlyphFamily::Keyboard {
+        let pieces = if self.touched {
+            vec![Piece::Text(t!("front.title.tap"))]
+        } else if d.family == GlyphFamily::Keyboard {
             vec![Piece::Text(t!("front.title.press_key"))]
         } else {
             glyph::pieces(&t!("front.title.press_button", button = glyph::SLOT), &[Glyph::Pad(PadButton::South)])
@@ -648,12 +650,15 @@ impl FrontEnd {
             d.p.text(pos2(x0, y), Align2::LEFT_CENTER, item.label(), t.display(fs), t.ink);
             y += spacing;
         }
-        // The current objective, on the right.
+        // The current objective, on the right; under the menu where there is no room beside it
+        // (a portrait phone).
         if let Some(o) = obj {
-            let card = Rect::from_min_size(
-                pos2(panel.right() + 70.0, d.safe.top() + 40.0),
-                vec2((d.safe.right() - panel.right() - 70.0).min(820.0), 300.0),
-            );
+            let beside = d.safe.right() - panel.right() - 70.0;
+            let card = if beside >= 420.0 {
+                Rect::from_min_size(pos2(panel.right() + 70.0, d.safe.top() + 40.0), vec2(beside.min(820.0), 300.0))
+            } else {
+                Rect::from_min_size(pos2(panel.left(), panel.bottom() + 40.0), vec2(panel.width(), 300.0))
+            };
             objective_card(d, card, o);
         }
         self.hints(
@@ -674,8 +679,10 @@ impl FrontEnd {
             d.theme,
             None,
         );
-        let hints = hud::map_hints(d.family, self.map_view.legend, &t!("front.hint.back"));
-        hud::hint_bar(&d.p, d.scr, d.safe, &hints, d.family, d.theme);
+        if !self.touched {
+            let hints = hud::map_hints(d.family, self.map_view.legend, &t!("front.hint.back"));
+            hud::hint_bar(&d.p, d.scr, d.safe, &hints, d.family, d.theme);
+        }
     }
 
     fn draw_objectives(&mut self, d: &D, frame: Option<&PlayFrame>) {

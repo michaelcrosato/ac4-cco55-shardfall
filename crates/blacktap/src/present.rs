@@ -211,7 +211,7 @@ pub fn ui(g: &BlackTap, sim: &Sim) -> UiModel {
     }
     // Onboarding: one big prompt for the action being taught.
     if let Some(t) = &g.teaching {
-        if let Some((action, label)) = teach_prompt(t) {
+        if let Some((action, label)) = teach_prompt(t, g.touch) {
             ui.prompts.insert(0, Prompt::new(action, label));
         }
     }
@@ -350,8 +350,11 @@ pub fn result_tiles() -> Vec<Tile> {
     .collect()
 }
 
-fn teach_prompt(what: &str) -> Option<(&'static str, String)> {
+fn teach_prompt(what: &str, touch: bool) -> Option<(&'static str, String)> {
     Some(match what {
+        // By touch, the guns turn on the nearest ship (the assist) and the stick's rim runs.
+        "broadside" if touch => ("fire", t!("teach.broadside_touch")),
+        "climb" if touch => ("jump", t!("teach.climb_touch")),
         "sails" => ("move_up", t!("teach.sails")),
         "steer" => ("move_side", t!("teach.steer")),
         "spyglass" => ("tools", t!("teach.spyglass")),

@@ -43,6 +43,85 @@ pub struct HudEnv<'a> {
     pub proj: Projector,
     /// A running clock (s) for pulses.
     pub time: f32,
+    /// Touch play's controls show ([`crate::touch`]): the HUD keeps clear of them and leaves
+    /// its prompts to the touch pop-ups.
+    pub touch: Option<TouchInsets>,
+}
+
+/// Where touch play's controls are, for the HUD to keep clear of.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TouchInsets {
+    /// The stick, the pop-ups (and in portrait the buttons) are below this line.
+    pub bottom: f32,
+    /// The top row of buttons: from this x to the right edge, down to `row_bottom`.
+    pub row_left: f32,
+    pub row_bottom: f32,
+}
+
+/// What the touch controls can tap or flick, as the HUD last drew it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TouchTargets {
+    /// The game's choices (tiles, the results' buttons), in order.
+    pub choices: Vec<Rect>,
+    /// What a flick dismisses: (key, rectangle).
+    pub dismiss: Vec<(String, Rect)>,
+}
+
+fn targets_id() -> Id {
+    Id::new("pav_front_touch_targets")
+}
+
+/// The touch targets of the HUD's last frame.
+pub fn touch_targets(ctx: &egui::Context) -> TouchTargets {
+    ctx.data(|d| d.get_temp::<TouchTargets>(targets_id())).unwrap_or_default()
+}
+
+fn record(p: &Painter, f: impl FnOnce(&mut TouchTargets)) {
+    p.ctx().data_mut(|d| f(d.get_temp_mut_or_default::<TouchTargets>(targets_id())));
+}
+
+/// A rectangle as it lands on screen (a mirrored scope flips it).
+fn landed(p: &Painter, r: Rect) -> Rect {
+    if crate::rtl::mirroring() {
+        let scr = p.clip_rect();
+        let axis = scr.left() + scr.right();
+        Rect::from_min_max(pos2(axis - r.right(), r.top()), pos2(axis - r.left(), r.bottom()))
+    } else {
+        r
+    }
+}
+
+fn dismissable(p: &Painter, key: String, r: Rect) {
+    let r = landed(p, r);
+    record(p, |t| t.dismiss.push((key, r)));
+}
+
+/// Keys of what a flick dismisses (the touch layer filters the model with them).
+pub fn toast_key(t: &Toast) -> String {
+    format!("toast:{}", t.text)
+}
+pub fn subtitle_key(s: &Subtitle) -> String {
+    format!("sub:{}:{}", s.speaker, s.text)
+}
+pub fn banner_key(b: &Banner) -> String {
+    format!("banner:{}:{}", b.text, b.sub)
+}
+pub fn objective_key(o: &Objective) -> String {
+    format!("objective:{}:{}", o.title, o.text)
+}
+
+/// The model without what the player flicked away.
+pub fn without_dismissed(ui: &UiModel, dismissed: &std::collections::BTreeSet<String>) -> UiModel {
+    let mut ui = ui.clone();
+    ui.toasts.retain(|t| !dismissed.contains(&toast_key(t)));
+    ui.subtitles.retain(|s| !dismissed.contains(&subtitle_key(s)));
+    if ui.banner.as_ref().is_some_and(|b| dismissed.contains(&banner_key(b))) {
+        ui.banner = None;
+    }
+    if ui.objective.as_ref().is_some_and(|o| dismissed.contains(&objective_key(o))) {
+        ui.objective = None;
+    }
+    ui
 }
 
 /// The layer the HUD and the front end paint on.
@@ -86,6 +165,21 @@ pub fn draw_on(p: &Painter, scr: Rect, ui: &UiModel, env: &HudEnv) {
     let family = glyph::resolve_family(env.settings.controls.prompts, env.family);
     let env = HudEnv { family, ..*env };
     let safe = safe(scr, theme);
+    p.ctx().data_mut(|d| d.insert_temp(targets_id(), TouchTargets::default()));
+    // With touch controls the bottom of the screen is theirs, and the top right their row's.
+    let low = match env.touch {
+        Some(t) => safe.with_max_y(safe.bottom().min(t.bottom - 12.0).max(safe.top() + safe.height() * 0.4)),
+        None => safe,
+    };
+    let below_row = |r: Rect| match env.touch {
+        Some(t) => r.with_min_y(r.top().max(t.row_bottom + 6.0)),
+        None => r,
+    };
+    // The compass moves under the row where they would meet (a portrait phone).
+    let compass_safe = match env.touch {
+        Some(t) if safe.center().x + 390.0 > t.row_left => below_row(safe),
+        _ => safe,
+    };
     screen_fx_under(p, scr, &ui.screen, theme, env.time);
     let cinematic = matches!(ui.overlay, Some(Overlay::Cinematic { .. })) || ui.screen.letterbox > 0.5;
     let full_overlay = matches!(ui.overlay, Some(Overlay::Tiles { .. } | Overlay::Results(_) | Overlay::Map { .. }));
@@ -99,37 +193,46 @@ pub fn draw_on(p: &Painter, scr: Rect, ui: &UiModel, env: &HudEnv) {
             awareness(p, scr, safe, a, &env);
         }
     }
+    let mut widgets_top = low.bottom();
     if !cinematic && !full_overlay {
         mirrored(p, scr, || top_left(p, safe, &ui.hud, &env));
         if env.settings.gameplay.show_compass {
             if let Some(c) = &ui.compass {
-                compass(p, safe, c, &env);
+                compass(p, compass_safe, c, &env);
             }
         }
+        // Under the top row, and under the compass where it moved there too (portrait).
+        let column = if compass_safe != safe && env.settings.gameplay.show_compass && ui.compass.is_some() {
+            safe.with_min_y(compass_safe.top() + 52.0 + 30.0)
+        } else {
+            below_row(safe)
+        };
         mirrored(p, scr, || {
-            let mut y = safe.top();
+            let mut y = column.top();
             if env.settings.gameplay.show_objective {
                 if let Some(o) = &ui.objective {
-                    y = objective(p, safe, o, &env);
+                    y = objective(p, column, o, &env);
                 }
             }
-            toasts(p, safe, y + 16.0, &ui.toasts, &env);
+            toasts(p, column, y + 16.0, &ui.toasts, &env);
         });
-        if env.settings.gameplay.show_prompts && !wheel {
+        if env.settings.gameplay.show_prompts && !wheel && env.touch.is_none() {
             mirrored(p, scr, || prompts(p, safe, &ui.prompts, &env));
         }
-        mirrored(p, scr, || bottom_left(p, safe, &ui.hud, &env));
+        widgets_top = mirrored(p, scr, || bottom_left(p, low, &ui.hud, &env));
     }
     if full_overlay {
         if let Some(o) = &ui.overlay {
             overlay(p, scr, safe, o, ui, &env);
         }
         // Subtitles stay readable above the overlay and its hint bar.
-        subtitles(p, safe.with_max_y(safe.bottom() - 62.0), &ui.subtitles, &env);
+        subtitles(p, low.with_max_y(low.bottom() - 62.0), &ui.subtitles, &env);
     } else {
-        let sub_top = subtitles(p, safe, &ui.subtitles, &env);
+        // On a narrow (portrait) screen the subtitles go above the ship's widget, not beside it.
+        let sub_area = if scr.height() > scr.width() { low.with_max_y(low.bottom().min(widgets_top - 8.0)) } else { low };
+        let sub_top = subtitles(p, sub_area, &ui.subtitles, &env);
         if !wheel {
-            bars(p, safe, sub_top, &ui.hud, &env);
+            bars(p, low, sub_top, &ui.hud, &env);
         }
         if let Some(b) = &ui.banner {
             banner(p, scr, b, &env);
@@ -444,11 +547,32 @@ fn objective(p: &Painter, safe: Rect, o: &Objective, env: &HudEnv) -> f32 {
     }
     paint::text_spaced(p, pos2(right, y), Align2::RIGHT_TOP, &title, tf, alpha(theme.gold, title_a), 1.5, None);
     y += 32.0;
-    let r = paint::text_shadowed(p, pos2(right, y), Align2::RIGHT_TOP, &o.text, text_font, theme.parchment_light, 0.85);
+    // A long step wraps on a narrow (portrait) screen, right-aligned.
+    let max_w = safe.width() * 0.9 - 40.0;
+    let r = if paint::text_size(p, &o.text, text_font.clone()).x > max_w {
+        let mut job = egui::text::LayoutJob {
+            wrap: egui::text::TextWrapping { max_width: max_w, ..Default::default() },
+            halign: egui::Align::Max,
+            ..Default::default()
+        };
+        job.append(&o.text, 0.0, egui::TextFormat { font_id: text_font, color: theme.parchment_light, ..Default::default() });
+        let galley = p.layout_job(job);
+        let size = galley.size();
+        let at = pos2(right, y);
+        let rect = Rect::from_min_size(pos2(right - size.x, y), size);
+        p.galley(pos2(at.x + 2.0, at.y + 2.0), galley.clone(), alpha(Color32::BLACK, 0.85));
+        p.galley(at, galley, theme.parchment_light);
+        rect
+    } else {
+        paint::text_shadowed(p, pos2(right, y), Align2::RIGHT_TOP, &o.text, text_font, theme.parchment_light, 0.85)
+    };
     paint::diamond(p, pos2(r.left() - 22.0, r.center().y + 1.0), 22.0, theme.gold, Stroke::new(2.0, theme.ink));
     y = r.bottom() + 6.0;
-    // Optional objectives appear when the objective changes, then fade.
-    let a = 1.0 - ((o.age - 6.0) / 0.8).clamp(0.0, 1.0);
+    // Optional objectives appear when the objective changes, then fade; with touch play's
+    // controls on a landscape screen they stay on the pause menu's objectives (the buttons need
+    // the right side's height).
+    let crowded = env.touch.is_some() && safe.width() > safe.height();
+    let a = if crowded { 0.0 } else { 1.0 - ((o.age - 6.0) / 0.8).clamp(0.0, 1.0) };
     if a > 0.0 && !o.optional.is_empty() {
         for (text, done) in &o.optional {
             let font = theme.body(28.0);
@@ -463,6 +587,7 @@ fn objective(p: &Painter, safe: Rect, o: &Objective, env: &HudEnv) -> f32 {
             y = rr.bottom() + 2.0;
         }
     }
+    dismissable(p, objective_key(o), Rect::from_min_max(pos2(right - tw - 30.0, safe.top() - 4.0), pos2(right + 10.0, y)));
     y
 }
 
@@ -494,6 +619,7 @@ fn toasts(p: &Painter, safe: Rect, top: f32, list: &[Toast], env: &HudEnv) {
         p.rect_filled(Rect::from_min_size(r.min + vec2(6.0, 8.0), vec2(5.0, r.height() - 16.0)), 2.0, alpha(theme.gold, a));
         paint::icon(p, "star", pos2(r.left() + 34.0, r.center().y), 26.0, alpha(theme.gold, a), theme);
         p.text(pos2(r.left() + 56.0, r.center().y), Align2::LEFT_CENTER, &t.text, font, alpha(theme.parchment_light, a));
+        dismissable(p, toast_key(t), r);
         y = r.bottom() + 10.0;
     }
 }
@@ -552,19 +678,23 @@ fn prompts(p: &Painter, safe: Rect, list: &[Prompt], env: &HudEnv) {
 
 // ---------------------------------------------------------------- bottom left
 
-fn bottom_left(p: &Painter, safe: Rect, items: &[HudItem], env: &HudEnv) {
+/// The ship's widget and the selected tool, bottom left; returns the top of what it drew.
+fn bottom_left(p: &Painter, safe: Rect, items: &[HudItem], env: &HudEnv) -> f32 {
     let theme = env.theme;
+    let mut top = safe.bottom();
     let mut ship_drawn = false;
     for it in items {
         if let HudItem::Ship { hull, sails: _, wind_rel, wind, sail, knots, weapons } = it {
             ship_widget(p, safe, *hull, *wind_rel, *wind, *sail, *knots, weapons, env);
             ship_drawn = true;
+            top = top.min(safe.bottom() - 330.0);
         }
     }
     for it in items {
         if let HudItem::Tool { name, count } = it {
             let y = if ship_drawn { safe.bottom() - 372.0 } else { safe.bottom() - 40.0 };
             let c = pos2(safe.left() + 40.0, y);
+            top = top.min(c.y - 44.0);
             p.circle_filled(c, 40.0, alpha(theme.ink, 0.7));
             p.circle_stroke(c, 37.0, Stroke::new(2.5, alpha(theme.gold, 0.8)));
             let icon = tool_icon(name);
@@ -589,6 +719,7 @@ fn bottom_left(p: &Painter, safe: Rect, items: &[HudItem], env: &HudEnv) {
             );
         }
     }
+    top
 }
 
 fn tool_icon(name: &str) -> &'static str {
@@ -817,6 +948,7 @@ fn subtitles(p: &Painter, safe: Rect, list: &[Subtitle], env: &HudEnv) -> f32 {
         p.rect_filled(box_r, 10.0, alpha(Color32::BLACK, if acc.high_contrast { 0.92 } else { 0.68 }));
         // With halign Center the galley's rect is centred on its pos.x.
         p.galley(pos2(safe.center().x, box_r.top() + 12.0), galley, theme.parchment_light);
+        dismissable(p, subtitle_key(s), box_r);
         bottom = box_r.top() - 10.0;
     }
     bottom
@@ -1059,6 +1191,7 @@ fn banner(p: &Painter, scr: Rect, b: &Banner, env: &HudEnv) {
     let col = hex(&b.color).unwrap_or(theme.gold);
     let c = pos2(scr.center().x, scr.top() + scr.height() * 0.34);
     let band = Rect::from_center_size(c + vec2(0.0, 18.0), vec2(scr.width() * (0.4 + 0.6 * ease), 230.0));
+    dismissable(p, banner_key(b), band);
     let dark = alpha(Color32::BLACK, 0.55 * a);
     paint::hgradient(p, Rect::from_min_max(band.min, pos2(band.center().x, band.bottom())), Color32::TRANSPARENT, dark);
     paint::hgradient(p, Rect::from_min_max(pos2(band.center().x, band.top()), band.max), dark, Color32::TRANSPARENT);
@@ -1120,8 +1253,10 @@ fn overlay(p: &Painter, scr: Rect, safe: Rect, o: &Overlay, ui: &UiModel, env: &
                     0.8,
                 );
             }
-            tile_row(p, pos2(scr.center().x, scr.center().y + 30.0), list, *focus, env, 1.0);
-            hint_bar(
+            let rects = tile_row(p, pos2(scr.center().x, scr.center().y + 30.0), list, *focus, env, 1.0);
+            record(p, |t| t.choices = rects.iter().map(|r| landed(p, *r)).collect());
+            overlay_hints(
+                env,
                 p,
                 scr,
                 safe,
@@ -1151,7 +1286,7 @@ fn overlay(p: &Painter, scr: Rect, safe: Rect, o: &Overlay, ui: &UiModel, env: &
                 theme,
                 Some(*cursor),
             );
-            hint_bar(p, scr, safe, &map_hints(env.family, false, &t!("front.hint.close")), env.family, theme);
+            overlay_hints(env, p, scr, safe, &map_hints(env.family, false, &t!("front.hint.close")), env.family, theme);
         }
         Overlay::Cinematic { skip } => mirrored(p, scr, || {
             let g = glyph::glyph_for_action(env.bindings, "drop", env.family);
@@ -1175,19 +1310,27 @@ fn overlay(p: &Painter, scr: Rect, safe: Rect, o: &Overlay, ui: &UiModel, env: &
     }
 }
 
-/// A centred row of 2–4 tiles; returns their rects.
+/// A centred row of 2–4 tiles (two to a row where the screen is too narrow: a portrait phone);
+/// returns their rects.
 pub fn tile_row(p: &Painter, center: Pos2, list: &[Tile], focus: usize, env: &HudEnv, opacity: f32) -> Vec<Rect> {
     let theme = env.theme;
     let n = list.len().clamp(1, 4);
     let (w, h) = (360.0, 450.0);
     let gap = 48.0;
-    let total = n as f32 * w + (n - 1) as f32 * gap;
+    let room = p.clip_rect().width() * 0.94;
+    let cols = if n as f32 * w + (n - 1) as f32 * gap <= room { n } else { 2.min(n) };
+    let rows = n.div_ceil(cols);
     let mut rects = Vec::new();
     for (i, t) in list.iter().take(4).enumerate() {
-        let x = center.x - total * 0.5 + i as f32 * (w + gap) + w * 0.5;
+        let (row, col) = (i / cols, i % cols);
+        // The last row centres what it has.
+        let in_row = if row == rows - 1 { n - row * cols } else { cols };
+        let row_w = in_row as f32 * w + (in_row - 1) as f32 * gap;
+        let x = center.x - row_w * 0.5 + col as f32 * (w + gap) + w * 0.5;
+        let y = center.y - (rows as f32 * h + (rows - 1) as f32 * gap) * 0.5 + row as f32 * (h + gap) + h * 0.5;
         let focused = i == focus;
         let s = if focused { theme.focus_scale } else { 1.0 };
-        let r = Rect::from_center_size(pos2(x, center.y), vec2(w, h) * s);
+        let r = Rect::from_center_size(pos2(x, y), vec2(w, h) * s);
         rects.push(r);
         tile(p, r, t, focused, env, i as u32, opacity);
     }
@@ -1296,7 +1439,8 @@ fn wheel(p: &Painter, scr: Rect, safe: Rect, slots: &[Tile], selected: usize, en
     }
     let choose = if env.family == GlyphFamily::Keyboard { Glyph::MouseMove } else { Glyph::RightStick };
     let release = glyph::glyph_for_action(env.bindings, "tools", env.family);
-    hint_bar(
+    overlay_hints(
+        env,
         p,
         scr,
         safe,
@@ -1320,7 +1464,8 @@ fn results(p: &Painter, scr: Rect, safe: Rect, r: &Results, env: &HudEnv) {
     if !r.tiles.is_empty() {
         choice_buttons(p, pos2(panel.center().x, panel.bottom() - 84.0), &r.tiles, r.focus, env);
     }
-    hint_bar(
+    overlay_hints(
+        env,
         p,
         scr,
         safe,
@@ -1347,8 +1492,14 @@ fn results_columns(p: &Painter, panel: Rect, r: &Results, theme: &Theme) {
         title_r.bottom() + 6.0,
         Stroke::new(2.0, alpha(theme.rope_dark, 0.6)),
     );
+    // A narrow (portrait) panel stacks: the ring and the stats side by side, the checklist under.
+    let narrow = panel.width() < 1300.0;
     // Pour % ring (left).
-    let rc = pos2(panel.left() + panel.width() * 0.2, panel.top() + 370.0);
+    let rc = if narrow {
+        pos2(panel.left() + 70.0 + 164.0, panel.top() + 330.0)
+    } else {
+        pos2(panel.left() + panel.width() * 0.2, panel.top() + 370.0)
+    };
     let rr = 140.0;
     p.circle_filled(rc, rr + 24.0, alpha(theme.ink, 0.9));
     paint::ring(p, rc, rr, 22.0, r.pour / 100.0, theme.amber_bright, alpha(theme.parchment_dark, 0.35));
@@ -1363,9 +1514,9 @@ fn results_columns(p: &Painter, panel: Rect, r: &Results, theme: &Theme) {
     if r.pour >= 100.0 {
         p.text(rc + vec2(0.0, rr + 50.0), Align2::CENTER_TOP, t!("front.results.full_pour"), theme.display(48.0), theme.amber);
     }
-    // Checklist (middle).
-    let cx = panel.left() + panel.width() * 0.38;
-    let mut y = panel.top() + 190.0;
+    // Checklist (middle; under the ring when narrow).
+    let cx = if narrow { panel.left() + 70.0 } else { panel.left() + panel.width() * 0.38 };
+    let mut y = if narrow { rc.y + rr + 24.0 + if r.pour >= 100.0 { 110.0 } else { 40.0 } } else { panel.top() + 190.0 };
     p.text(pos2(cx, y), Align2::LEFT_TOP, t!("front.objectives.full_pour"), theme.display(48.0), theme.ink);
     y += 70.0;
     for (text, done) in r.checklist.iter().take(6) {
@@ -1383,10 +1534,10 @@ fn results_columns(p: &Painter, panel: Rect, r: &Results, theme: &Theme) {
         );
         y += 52.0;
     }
-    // Stats (right).
-    let sx = panel.left() + panel.width() * 0.7;
+    // Stats (right; beside the ring when narrow).
+    let sx = if narrow { rc.x + rr + 24.0 + 50.0 } else { panel.left() + panel.width() * 0.7 };
     let sw = panel.right() - 70.0 - sx;
-    let mut y = panel.top() + 210.0;
+    let mut y = if narrow { panel.top() + 170.0 } else { panel.top() + 210.0 };
     for (label, value) in r.stats.iter().take(7) {
         p.text(pos2(sx, y + 18.0), Align2::LEFT_CENTER, label, theme.body(30.0), theme.ink_soft);
         p.text(pos2(sx + sw, y + 18.0), Align2::RIGHT_CENTER, value, theme.bold(32.0), theme.ink);
@@ -1395,19 +1546,28 @@ fn results_columns(p: &Painter, panel: Rect, r: &Results, theme: &Theme) {
     }
 }
 
-/// Wide buttons in a row (results' choices).
+/// The results' choices in a row, or a column where a row won't fit (a portrait phone): the
+/// column's bottom stays at `center`'s row.
 fn choice_buttons(p: &Painter, center: Pos2, list: &[Tile], focus: usize, env: &HudEnv) {
     let theme = env.theme;
     let n = list.len().clamp(1, 4);
     let (w, h) = (400.0, 84.0);
     let gap = 36.0;
     let total = n as f32 * w + (n - 1) as f32 * gap;
+    let column = total > p.clip_rect().width() * 0.94;
+    let mut rects = Vec::new();
     for (i, t) in list.iter().take(4).enumerate() {
-        let x = center.x - total * 0.5 + i as f32 * (w + gap) + w * 0.5;
+        let c = if column {
+            pos2(center.x, center.y - (n - 1 - i) as f32 * (h + 20.0))
+        } else {
+            pos2(center.x - total * 0.5 + i as f32 * (w + gap) + w * 0.5, center.y)
+        };
         let focused = i == focus;
-        let r = Rect::from_center_size(pos2(x, center.y), vec2(w, h) * if focused { theme.focus_scale } else { 1.0 });
+        let r = Rect::from_center_size(c, vec2(w, h) * if focused { theme.focus_scale } else { 1.0 });
         button(p, r, &t.name, focused, theme, i as u32);
+        rects.push(landed(p, r));
     }
+    record(p, |t| t.choices = rects);
 }
 
 /// A big button: ink on darker parchment with a rope edge; focused = amber glow and fill.
@@ -1480,6 +1640,13 @@ pub fn nav_hints(list: &[(Nav, &str)], family: GlyphFamily) -> Vec<Hint> {
 /// The bottom hint bar ("✕ Select  ◯ Back  L1/R1 Tabs") with the device's glyphs,
 /// right-aligned in the safe area over a soft dark band (left-aligned, read from the right, in
 /// a right-to-left language). Returns the bar's rect as drawn left to right.
+/// An overlay's hint bar, but not under touch play (fingers have no buttons to read).
+fn overlay_hints(env: &HudEnv, p: &Painter, scr: Rect, safe: Rect, hints: &[Hint], family: GlyphFamily, theme: &Theme) {
+    if env.touch.is_none() {
+        hint_bar(p, scr, safe, hints, family, theme);
+    }
+}
+
 pub fn hint_bar(p: &Painter, scr: Rect, safe: Rect, hints: &[Hint], family: GlyphFamily, theme: &Theme) -> Rect {
     mirrored(p, scr, || hint_row(p, scr, safe, hints, family, theme))
 }

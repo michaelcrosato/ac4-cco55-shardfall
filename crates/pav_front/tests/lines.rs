@@ -116,6 +116,7 @@ fn right_to_left_hit_boxes_follow_the_mirrored_screen() {
                 settings: &settings,
                 proj: pav_front::sample_projector(pts),
                 time: 0.0,
+                touch: None,
             };
             fe.draw(ctx, None, &env);
         },

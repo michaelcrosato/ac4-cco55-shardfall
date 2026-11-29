@@ -164,6 +164,20 @@ impl Sea {
         self.ships.iter_mut().find(|s| s.id == id)
     }
 
+    /// The bearing (degrees clockwise from north) from the player's ship to the nearest enemy
+    /// ship or battery within `range` metres (the touch assist's broadside aim).
+    pub fn nearest_enemy_bearing(&self, range: f32) -> Option<f32> {
+        let me = self.my_ship()?;
+        let ships =
+            self.ships.iter().filter(|s| s.id != me.id && s.alive() && s.faction != Faction::Brotherhood).map(|s| s.pos - me.pos);
+        let batteries = self.batteries.iter().filter(|b| !b.destroyed).map(|b| Vec2::new(b.pos.x, b.pos.z) - me.pos);
+        ships
+            .chain(batteries)
+            .filter(|d| d.length() <= range)
+            .min_by(|a, b| a.length().total_cmp(&b.length()))
+            .map(pav_kit::naval::heading_of)
+    }
+
     pub fn my_ship(&self) -> Option<&Vessel> {
         self.ship(self.mine)
     }

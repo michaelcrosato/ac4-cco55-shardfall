@@ -62,6 +62,7 @@ fn draw_once(fe: &mut FrontEnd, frame: Option<&PlayFrame>, size: egui::Vec2) {
             settings: &settings,
             proj: Projector::default(),
             time: 0.0,
+            touch: None,
         };
         fe.draw(ui.ctx(), frame, &env);
     });
@@ -657,17 +658,24 @@ fn mobile() -> FrontEnd {
 }
 
 #[test]
-fn mobile_stays_in_attract_and_touch_does_not_exit() {
+fn mobile_attract_runs_until_a_tap_on_the_game_goes_to_the_title() {
     let mut fe = mobile();
     assert!(!fe.sound_on());
-    for p in [egui::pos2(900.0, 500.0), egui::pos2(100.0, 900.0)] {
-        fe.update(DT, &UiInput::tap(p), None);
-        assert_eq!(fe.mode(), Mode::Attract);
-    }
-    // Long idle: still attract, the playlist goes on.
+    // Untouched: attract, the playlist going on.
     let c = idle(&mut fe, 400.0, 0.5, None);
     assert!(fe.mode().is_attract());
     assert!(!loads(&c).is_empty());
+    // A tap on the game (not the ☰ button): the title, now, where touch play starts.
+    let c = fe.update(DT, &UiInput::tap(egui::pos2(900.0, 500.0)), None);
+    assert_eq!(fe.mode(), Mode::Title);
+    assert!(!loads(&c).is_empty(), "the title's backdrop loads");
+    // "Tap to start": a tap opens the menu, and taps keep it from idling back to attract.
+    fe.update(DT, &UiInput::tap(egui::pos2(900.0, 500.0)), None);
+    assert_eq!(fe.mode(), Mode::Menu);
+    for _ in 0..30 {
+        fe.update(0.5, &UiInput::tap(egui::pos2(5.0, 5.0)), None);
+    }
+    assert_eq!(fe.mode(), Mode::Menu, "15 s of taps: still in the menu");
 }
 
 #[test]
