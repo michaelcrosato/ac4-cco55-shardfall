@@ -20,6 +20,10 @@ Catalogue v1 and Session Protocol v1) into <head> after pasting the session clie
 (web/hub/session.js) as the page's first script: one page for every way to play together
 (hub:multiplayer), its moments (hub:moment) and its DualSense extras (hub:dualsense); --model and
 --effort fill hub:model and hub:effort (docs/AI_HUB.md). The icon is --icon's SVG, else the emblem.
+A hub file with "session": 0 makes a page that takes no part in sessions (the catalogue's tags
+alone); --sessions makes the session page from it all the same (hub:session 1, its session tags
+and the client), for the hub's harness in a real WebGPU browser (docs/AI_HUB.md, "Games on the
+hook").
 """
 import argparse
 import base64
@@ -271,7 +275,11 @@ def main():
     ap.add_argument("--hub", type=pathlib.Path, help="the AI Hub's tags (web/hub.json): catalogue, session client and session tags")
     ap.add_argument("--model", help="hub:model: the model that wrote this build, as its maker names it")
     ap.add_argument("--effort", help="hub:effort: the effort it ran at")
+    ap.add_argument("--sessions", action="store_true",
+                    help='the session page even when the hub file says "session": 0 (for the hub\'s harness)')
     a = ap.parse_args()
+    if a.sessions and not a.hub:
+        fail("--sessions goes with --hub")
 
     js, wasm_path = a.bindgen_dir / "shardfall.js", a.bindgen_dir / "shardfall_bg.wasm"
     for p in (js, wasm_path):
@@ -312,6 +320,8 @@ def main():
     after_icon = ""
     if a.hub:
         cfg = json.loads(a.hub.read_text(encoding="utf-8"))
+        if a.sessions:
+            cfg["session"] = 1
         page = replace_one(page, r"<title>[^<]*</title>", lambda m: f"<title>{html.escape(cfg['name'] + ' — ' + cfg['tagline'])}</title>", "<title>")
         for name, value in (("description", cfg["description"]), ("theme-color", cfg["theme_color"])):
             page = replace_one(

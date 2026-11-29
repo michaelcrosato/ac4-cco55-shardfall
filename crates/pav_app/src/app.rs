@@ -244,16 +244,29 @@ pub struct App {
     /// The player's 52in1 settings (volumes, vibration, the DualSense's extras), when the hub
     /// runs the game: they apply on top of the game's own.
     hub_settings: Option<crate::hub::Settings>,
+    /// A 52in1 session on a game on the hook that takes part in them (`session.rs`): the game's
+    /// front end shows only its HUD, and the hub's round replaces title, menus and attract.
+    session: Option<crate::session::HookRound>,
+    /// When the session last ran (`tick_session`).
+    session_at: Option<Instant>,
 }
 
 impl App {
     fn new(mut settings: Settings) -> Self {
         // A hub session runs Shardfall's round (`round.rs`, `pav_core::arpg`) only when the page
         // starts on Shardfall: a game on the hook (`pav_core::games`) never gets that path.
-        let hook_game = pav_core::games::all()
-            .iter()
-            .find(|g| settings.scene == g.key || settings.scene.strip_prefix(g.key).is_some_and(|rest| rest.starts_with('/')))
-            .map(|g| (g.key, g.front_end.map(|f| f().title)));
+        let hook_entry = pav_core::games::all()
+            .into_iter()
+            .find(|g| settings.scene == g.key || settings.scene.strip_prefix(g.key).is_some_and(|rest| rest.starts_with('/')));
+        let hook_game = hook_entry.map(|g| (g.key, g.front_end.map(|f| f().title)));
+        // A hub session on a hook game that takes part in sessions (`Entry::with_session`) plays
+        // the game's own session round (`session.rs`): no splash, title, menus, attract or kiosk.
+        let hook_session = crate::hub::active().then(|| hook_entry.and_then(|g| g.session)).flatten().map(|f| f());
+        if hook_session.is_some() {
+            settings.splash = false;
+            settings.kiosk = false;
+            settings.dev = false;
+        }
         // That game's saves and storage keys carry its own name (`save::prefix`).
         if let Some((key, title)) = &hook_game {
             crate::save::set_game(key, title.as_deref().unwrap_or(key));
@@ -350,7 +363,7 @@ impl App {
             audio_resumed: false,
             init_started: false,
             fatal: None,
-            play: play::PlayApp::for_scene(&settings.scene, settings.dev, settings.kiosk),
+            play: play::PlayApp::for_scene(&settings.scene, settings.dev, settings.kiosk, hook_session.is_some()),
             splash: settings.splash.then(pav_ui::splash::Splash::default),
             opening: None,
             opened: false,
@@ -360,9 +373,16 @@ impl App {
             round_at: None,
             round_input: true,
             hub_settings: crate::hub::settings(),
+            session: hook_session.map(crate::session::HookRound::new),
+            session_at: None,
             settings,
         };
-        if in_round {
+        if app.session.is_some() && app.play.is_none() {
+            // The session's round plays through the game's front end (`app/play.rs`).
+            log::warn!("this game takes part in sessions but has no front end: it plays this round as it does on its own");
+            app.session = None;
+        }
+        if in_round || app.session.is_some() {
             app.show_boot = false;
             app.app_settings.show_stats = false;
         }
@@ -2796,6 +2816,18 @@ impl ApplicationHandler for App {
             // redraw asked for below). Polling would keep the page's one thread busy between
             // frames, starving anything else on it (other games in the same page: the AI Hub).
             el.set_control_flow(ControlFlow::Wait);
+        }
+        // A hook game's session round too (`tick_session`).
+        if let (Some(session), Some(_)) = (&self.session, &self.gfx) {
+            if session.ended() {
+                el.set_control_flow(ControlFlow::Wait);
+            } else {
+                let step = std::time::Duration::from_millis(50);
+                if self.session_at.is_none_or(|t| t.elapsed() >= step * 4 / 5) {
+                    self.tick_session();
+                }
+                el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + step));
+            }
         }
         // A round runs between frames too (`tick_round`): wake every 50 ms until it has ended.
         if let (Some(round), Some(_)) = (&self.round, &self.gfx) {

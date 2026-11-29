@@ -1,5 +1,5 @@
 {
-  "_about": "52in1's catalogue tags for Assassin's Keg: Black Tap (AI Hub Catalogue v1; docs/UPDATE_PLAN.md). scripts/pack_single_html.py --hub writes them into the page's <head>; hub:model and hub:effort come from --model and --effort when the package is made (scripts/hub-package.sh --game blacktap). \"session\": 0 until the hub's harness has passed the session layer in a real WebGPU browser (Stage 4).",
+  "_about": "52in1's catalogue and session tags for Assassin's Keg: Black Tap (AI Hub Catalogue v1 and Session Protocol v1; docs/UPDATE_PLAN.md, docs/AI_HUB.md \"Games on the hook\"). scripts/pack_single_html.py --hub writes them into the page's <head>; hub:model and hub:effort come from --model and --effort when the package is made (scripts/hub-package.sh --game blacktap). \"session\": 0 until the hub's harness has passed the session layer in a real WebGPU browser: the page then carries the catalogue's tags alone. scripts/hub-package.sh --game blacktap --sessions builds the session page (hub:session 1, the session tags below, the session client) for that check. minutes and moments must match games/blacktap/session.toml (crates/blacktap/tests/session.rs checks).",
   "name": "Assassin's Keg",
   "tagline": "Black Tap",
   "description": "Sail the brig Black Tap, trade broadsides, swim ashore, climb a chapel tower and take a fort from its commodore. A pirate parody played straight, all procedural.",
@@ -18,5 +18,28 @@
   "webgpu": "required",
   "source": "Assassin's Creed IV: Black Flag",
   "series": "Assassin's Creed",
-  "session": 0
+  "session": 0,
+  "multiplayer": [
+    "parallel 1-4",
+    "moments 1-4"
+  ],
+  "session_mode": "parallel",
+  "session_players": "1-4",
+  "session_minutes": 5,
+  "goals": {
+    "default": "Finish the Round faster than the other captains",
+    "parallel": "Finish the Round faster than the other captains",
+    "moments": "Clear each moment's goal before its time runs out"
+  },
+  "session_howto": "WASD to move or steer; mouse to look; click to attack; F to fire; E to use",
+  "moments": [
+    "flotsam collect 40 Sail through three of the floating crates",
+    "gunboat defeat 60 Sink a Temperance gunboat with your broadsides",
+    "boarding defeat 30 Board the Restraint and beat Captain Sobers' crew",
+    "chapel climb 30 Climb to the top of the chapel tower",
+    "leap jump 12 Leap from the chapel tower into the hay cart",
+    "infiltrate sneak 20 Slip into Fort Abstinence before a guard sees you",
+    "drye defeat 40 Assassinate Commodore Drye",
+    "dive escape 20 Dive from the fort and swim back to the Black Tap"
+  ]
 }

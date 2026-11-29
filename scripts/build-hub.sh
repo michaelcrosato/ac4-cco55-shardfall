@@ -4,7 +4,10 @@
 # tags and its client), the game's line book (its game-lines block) and the fonts for its
 # languages.
 #
-#   scripts/build-hub.sh --model "NAME" [--effort LEVEL] [--game shardfall|blacktap]
+#   scripts/build-hub.sh --model "NAME" [--effort LEVEL] [--game shardfall|blacktap] [--sessions]
+#
+# --sessions: the session page even when the game's hub file says "session": 0 (Black Tap's, until
+# the hub's harness has passed in a real WebGPU browser: docs/AI_HUB.md, "Games on the hook").
 #
 # Out: target/hub/pages/<game>.html. The package itself (games/ and covers/) is
 # scripts/hub-package.sh's.
@@ -13,11 +16,13 @@ cd "$(dirname "$0")/.."
 model=""
 effort=""
 game=shardfall
+sessions=()
 while (($#)); do
 	case $1 in
 	--model) model=$2; shift ;;
 	--effort) effort=$2; shift ;;
 	--game) game=$2; shift ;;
+	--sessions) sessions=(--sessions) ;;
 	*) echo "build-hub.sh: unknown option $1" >&2; exit 2 ;;
 	esac
 	shift
@@ -38,4 +43,4 @@ cargo run -q -p pav_tools --bin pav -- lines "${book[@]}" out="$bindgen/game-lin
 extra=()
 [[ -n $effort ]] && extra+=(--effort "$effort")
 python3 -I scripts/pack_single_html.py "$bindgen" --lines "$bindgen/game-lines.json" --fonts assets/fonts \
-	--hub "$hub" --model "$model" "${extra[@]}" "${pack[@]}" --out "target/hub/pages/$game.html"
+	--hub "$hub" --model "$model" "${extra[@]}" "${pack[@]}" "${sessions[@]}" --out "target/hub/pages/$game.html"

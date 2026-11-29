@@ -31,6 +31,7 @@ mod rooms;
 mod round;
 mod rumble;
 mod save;
+mod session;
 mod settings;
 mod simhost;
 mod store;

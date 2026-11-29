@@ -61,6 +61,7 @@ pub const CONDS: &[&str] = &[
     "ashore",
     "at_helm",
     "escaped",
+    "gunboat_sunk",
 ];
 
 /// Whether the vocabulary handles a name used in data.
@@ -244,6 +245,8 @@ pub fn eval(g: &BlackTap, sim: &Sim, name: &str) -> bool {
     match name {
         "sails_raised" => g.sea.my_ship().is_some_and(|s| s.sail >= 1),
         "gunboats_sunk" => g.sea.by_tag("gunboat").all(|s| !s.alive()) && g.sea.by_tag("gunboat").next().is_some(),
+        // A session's moment (session.toml): one gunboat down.
+        "gunboat_sunk" => g.sea.by_tag("gunboat").any(|s| !s.alive()),
         "restraint_disabled" => g.sea.by_tag("restraint").any(|s| s.disabled),
         "restraint_disabled_by_chain" => g.flags.contains("restraint_disabled_by_chain"),
         "fort_silent" => !g.sea.batteries.is_empty() && g.sea.batteries.iter().all(|b| b.destroyed),

@@ -88,6 +88,12 @@ pub(crate) struct PlayApp {
     continue_next: bool,
     /// The controller's rumble (the game's `FrameEffects::rumble`, when Vibration is on).
     rumble: crate::rumble::Rumble,
+    /// In a 52in1 session (`crate::session`): the front end stays on its play screen (the HUD
+    /// only) and never runs its title, menus, pause, attract or kiosk; the session loads the
+    /// round's scene and nothing is saved.
+    session: bool,
+    /// What the platform allows (a front end made afresh when a session never comes).
+    platform: Platform,
 }
 
 /// `MobileMenu` → `mobile_menu`.
@@ -245,7 +251,8 @@ fn deadzone(v: Vec2, dz: f32) -> Vec2 {
 
 impl PlayApp {
     /// The front end for the start scene's game, unless in developer mode or the scene has none.
-    pub(crate) fn for_scene(scene: &str, dev: bool, kiosk: bool) -> Option<Self> {
+    /// In a 52in1 session (`session`) it shows the game's HUD and nothing else.
+    pub(crate) fn for_scene(scene: &str, dev: bool, kiosk: bool, session: bool) -> Option<Self> {
         if dev {
             return None;
         }
@@ -281,7 +288,11 @@ impl PlayApp {
         publish_store(stored.is_some(), progress.is_some());
         let mobile = crate::platform::touch_screen();
         let platform = Platform { mobile, kiosk, can_quit: cfg!(not(target_arch = "wasm32")) };
-        let fe = FrontEnd::new(info.clone(), settings, platform, progress.is_some());
+        let mut fe = FrontEnd::new(info.clone(), settings, platform, progress.is_some());
+        if session {
+            // Straight to the play screen: no title, and no first scene of its own to load.
+            fe.show(Mode::Play);
+        }
         let fx_bank = info.banks.iter().find(|(n, _)| n == "fx").and_then(|(_, t)| match pav_view::cue_fx::FxBank::parse(t) {
             Ok(b) => Some(std::sync::Arc::new(b)),
             Err(e) => {
@@ -329,7 +340,18 @@ impl PlayApp {
             fx_bank,
             continue_next: false,
             rumble: Default::default(),
+            session,
+            platform,
         })
+    }
+
+    /// The hub turned out not to be there (`connect()` gave null): the game plays as it does on
+    /// its own, from its title.
+    pub(crate) fn leave_session(&mut self) {
+        if self.session {
+            self.session = false;
+            self.fe = FrontEnd::new(self.info.clone(), self.fe.settings().clone(), self.platform, self.progress.is_some());
+        }
     }
 
     /// Raw mouse motion (device events): turns the camera while the pointer is locked.
@@ -339,9 +361,10 @@ impl PlayApp {
         }
     }
 
-    /// The scene the window starts in (the title backdrop, or attract on phones and kiosks).
+    /// The scene the window starts in (the title backdrop, or attract on phones and kiosks). In
+    /// a session nothing heavy: the round's scene comes once the hub says who plays.
     pub(crate) fn start_scene(&self) -> String {
-        self.info.title_scene.clone()
+        if self.session { "empty".into() } else { self.info.title_scene.clone() }
     }
 
     pub(crate) fn window_title(&self) -> String {
@@ -499,6 +522,84 @@ impl App {
         p.fe.on_scene_loaded();
     }
 
+    /// A session's round (`crate::session`): its scene from its seed, with the player's
+    /// settings (subtitles, colour-blind palette...) but no saved progress, held still until the
+    /// start. A scene that can't be built means the game can't play this round: `fail()`.
+    fn play_session_load(&mut self, scene: &str, seed: u64) {
+        let Some(host) = &self.host else { return };
+        let Some(p) = self.play.as_mut() else { return };
+        let payload = serde_json::json!({ "settings": p.fe.settings(), "progress": serde_json::Value::Null, "demo": false });
+        let scene_name = scene.to_string();
+        host.exec(move |sim| match Sim::new(&scene_name, seed) {
+            Ok(mut fresh) => {
+                if let Some(g) = fresh.state.play.as_mut() {
+                    g.restore(&payload);
+                }
+                *sim = fresh;
+            }
+            Err(e) => {
+                log::error!("could not load the session's scene '{scene_name}': {e:#}");
+                crate::hub::fail(&format!("could not build the round ({scene_name}): {e:#}"));
+            }
+        });
+        host.set_control(|c| {
+            c.autopilot = false;
+            c.paused = true;
+            c.rewinding = false;
+        });
+        *host.shared.input.lock().unwrap() = InputFrame::default();
+        self.builder = pav_view::ViewBuilder::new();
+        self.builder.fx_bank = p.fx_bank.clone();
+        if let Some(g) = &mut self.gfx {
+            g.renderer.clear_particles();
+        }
+        p.since_load = 0.0;
+        p.last_hint = None;
+        self.scene_name = scene.to_string();
+    }
+
+    /// A 52in1 session on a hook game (`crate::session`), each frame and, in the browser,
+    /// every 50 ms between frames: the hub's events, the round's scene, the hold, the reports.
+    /// Returns whether the player may steer (always outside a session).
+    pub(super) fn tick_session(&mut self) -> bool {
+        let Some(host) = &self.host else { return true };
+        let Some(r) = self.session.as_mut() else { return true };
+        if r.info.is_none() && !crate::hub::waiting() && !crate::hub::active() {
+            // No hub answered after all: play on as the game does on its own.
+            log::info!("no 52in1 session after all: the game plays on its own");
+            self.session = None;
+            if let Some(p) = self.play.as_mut() {
+                p.leave_session();
+            }
+            return true;
+        }
+        let now = Instant::now();
+        let dt = self.session_at.map_or(0.0, |t| (now - t).as_secs_f32()).min(0.25);
+        self.session_at = Some(now);
+        host.pump();
+        let (_, curr, _, _) = host.frames();
+        let standing = curr.play.as_ref().and_then(|p| p.session.clone());
+        let out = r.update(crate::session::HubIn::read(r.info.is_none()), standing.as_ref(), dt);
+        for c in &out.calls {
+            c.send();
+        }
+        if let Some((scene, seed)) = &out.build {
+            self.play_session_load(scene, *seed);
+            if self.session.as_mut().is_some_and(|r| r.built()) {
+                crate::session::Call::Ready.send();
+            }
+        }
+        if let Some(host) = &self.host {
+            host.set_control(|c| c.paused = out.hold);
+        }
+        if out.silent {
+            if let Some(a) = &self.audio {
+                a.set_master(0.0);
+            }
+        }
+        out.input
+    }
+
     /// Reads the first gamepad.
     fn play_pad(&mut self) -> PadNow {
         let mut now = PadNow::default();
@@ -546,6 +647,28 @@ impl App {
         if self.gfx.is_none() || self.host.is_none() {
             return;
         }
+        // A 52in1 session: the hub's round runs every frame, whether or not the player steers.
+        let session_input = self.tick_session();
+        let in_session = self.session.is_some();
+        if self.session.as_ref().is_some_and(|r| r.idle()) {
+            // Before the start the hub's card covers the game: the frame is only cleared (a
+            // browser that sees nothing drawn may stop asking for frames), leaving the machine to
+            // copies still loading (the hub's test runs up to four on one); the first heavy draw
+            // waits for the countdown.
+            if let Some(p) = self.play.as_mut() {
+                p.last = Instant::now();
+            }
+            if let Some(g) = &mut self.gfx {
+                g.clear_frame();
+            }
+            return;
+        }
+        let silent = self.session.as_ref().is_some_and(|r| r.ended());
+        let countdown = self.session.as_ref().and_then(|r| r.countdown());
+        // A session on a software GPU (the hub's test runs up to four copies on SwiftShader):
+        // the lightest drawing, so every copy keeps up with the round. Real GPUs draw as chosen.
+        let software = in_session
+            && self.gfx.as_ref().is_some_and(|g| g.adapter.get_info().device_type == pav_render::wgpu::DeviceType::Cpu);
         let now = Instant::now();
         let dt = {
             let p = self.play.as_mut().unwrap();
@@ -657,8 +780,10 @@ impl App {
         // ---- the front end decides
         let host = self.host.as_ref().unwrap();
         let (_, curr, _, _) = host.frames();
-        let cmds = p.fe.update(p.wall_dt, &ui, curr.play.as_deref());
-        let game_input = p.fe.game_input();
+        // In a session the front end decides nothing (no pause, no title, no attract, no
+        // quitting): the hub runs the round, and the player steers while it plays.
+        let cmds = if in_session { Vec::new() } else { p.fe.update(p.wall_dt, &ui, curr.play.as_deref()) };
+        let game_input = p.fe.game_input() && session_input;
         let name = snake(p.fe.mode());
         if name != p.published {
             publish_mode(&name, None);
@@ -754,7 +879,7 @@ impl App {
         let p = self.play.as_mut().unwrap();
         // ---- rumble: while playing (not in menus or attract), when Vibration is on
         let cues: Vec<_> = std::mem::take(&mut *host.shared.rumble.lock().unwrap());
-        if p.fe.game_input() && p.fe.settings().controls.vibration {
+        if game_input && p.fe.settings().controls.vibration {
             p.rumble.play(self.input.gilrs.as_mut(), &cues);
         } else {
             p.rumble.stop();
@@ -767,7 +892,7 @@ impl App {
         }
         if let Some(g) = &curr.play {
             if let Some(req) = &g.ui.request {
-                if *req == pav_core::play::UiRequest::Save {
+                if *req == pav_core::play::UiRequest::Save && !in_session {
                     if let Some(prog) = host.query(|sim| sim.play().and_then(|g| g.progress())).flatten() {
                         p.save_progress(&prog);
                     }
@@ -785,6 +910,7 @@ impl App {
         // The quality preset: the view lowers effects, shadows, ocean, plants and terrain
         // detail (`pav_view::quality`); the scaler sets the resolution (Low 0.5 MP, Medium 1 MP).
         let (quality, preset) = match display.quality {
+            _ if software => (crate::quality::Quality::Low, pav_view::quality::QualityChoice::Low),
             pav_front::settings::Quality::Low => (crate::quality::Quality::Low, pav_view::quality::QualityChoice::Low),
             pav_front::settings::Quality::Medium => (crate::quality::Quality::Medium, pav_view::quality::QualityChoice::Medium),
             pav_front::settings::Quality::High => (crate::quality::Quality::High, pav_view::quality::QualityChoice::High),
@@ -809,7 +935,8 @@ impl App {
                 load_banks(a, &p.info);
             }
             let s = p.fe.settings().audio.clone();
-            a.set_bus(pav_audio::Bus::Master, s.master);
+            // A session's round has ended: its sound stops.
+            a.set_bus(pav_audio::Bus::Master, if silent { 0.0 } else { s.master });
             a.set_bus(pav_audio::Bus::Music, s.music * hub_music);
             a.set_bus(pav_audio::Bus::Sfx, s.sfx * hub_effects);
             a.set_bus(pav_audio::Bus::Ambience, s.ambience * hub_effects);
@@ -862,7 +989,12 @@ impl App {
             crate::lang::give_kit_fonts();
             pav_front::theme::install(&self.egui_ctx, &theme);
         }
-        let out = self.egui_ctx.run_ui(raw, |ui| fe.draw(ui.ctx(), play_frame, &env));
+        let out = self.egui_ctx.run_ui(raw, |ui| {
+            fe.draw(ui.ctx(), play_frame, &env);
+            if let Some(n) = countdown {
+                session_countdown(ui.ctx(), n, &theme);
+            }
+        });
         state.platform_output(&gfx.window, out.platform_output);
         let ppp_out = out.pixels_per_point;
         // The ☰ button where it was just drawn, in CSS px (points × pixels per point ÷ the
@@ -875,8 +1007,13 @@ impl App {
         }
         let prims = self.egui_ctx.tessellate(out.shapes, ppp_out);
         let mut textures = out.textures_delta;
-        let (render_scale, lights) =
+        let (mut render_scale, mut lights) =
             self.scaler.update(quality, self.touch_screen, p.wall_dt * 1000.0, gfx.size(), gfx.window.scale_factor() as f32);
+        if software {
+            let pixels = (gfx.size().0 as f32 * gfx.size().1 as f32).max(1.0);
+            render_scale = render_scale.min((0.12e6 / pixels).sqrt()).max(0.2);
+            lights = 0;
+        }
         gfx.renderer.render_scale = render_scale;
         gfx.renderer.max_shadow_lights = lights;
         gfx.draw(&scene, Some((&prims, &mut textures, ppp_out)));
@@ -954,6 +1091,17 @@ impl App {
             }
         }
     }
+}
+
+/// A session's countdown to play (3, 2, 1), big in the middle of the screen: numbers only.
+fn session_countdown(ctx: &egui::Context, n: i64, theme: &Theme) {
+    let scr = ctx.content_rect();
+    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("session")));
+    let text = pav_core::lines::format_int(&pav_core::lines::language(), n);
+    let font = egui::FontId::proportional((scr.height() * 0.16).clamp(48.0, 180.0));
+    let at = scr.center();
+    p.text(at + egui::vec2(3.0, 3.0), egui::Align2::CENTER_CENTER, &text, font.clone(), egui::Color32::from_black_alpha(170));
+    p.text(at, egui::Align2::CENTER_CENTER, &text, font, theme.gold);
 }
 
 /// Keys the engine's name table lacks.

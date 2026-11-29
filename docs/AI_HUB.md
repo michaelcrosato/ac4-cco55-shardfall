@@ -351,3 +351,93 @@ holds the build and its images); importing it into the hub is the hub's step (`p
 The wall holds Shardfall since the first package (2026-11-13 the checker found it there), so a
 new package is a new build: `--build v2` (then v3...) names the page `shardfall-v2.html`, which
 the checker files under the same slug, `shardfall`.
+
+## Games on the hook (Assassin's Keg: Black Tap)
+A game on the hook (`pav_core::games`, docs/MAKE_A_GAME.md) takes part in sessions through a
+layer of its own; Shardfall's round (`pav_app::round`, `pav_core::arpg`) never runs for it.
+
+- **The game's side** (`pav_core::games`). `Entry::with_session(fn() -> SessionInfo)` gives the
+  parallel round's scene from a seed (`SessionInfo::parallel`), the round's minutes and the
+  moments (`MomentDef { id, verb, seconds, goal_en, scene, lasts }`; `SessionInfo::check` holds
+  them to the protocol's rules). In such a round the game reports from its simulation:
+  `Game::session_status` (`SessionStatus { progress 0..1, label, finished }`) and
+  `Game::moment_outcome` (`Some(won)` once decided), carried in every frame
+  (`PlayFrame::session`), so every copy and every replay agree. Both default to `None`: a game
+  without them takes no part.
+- **The app's side** (`pav_app::session`, `HookRound`). When the page was opened for a session
+  and its start scene is such a game, the game's front end shows its HUD and nothing else: no
+  title, menus, pause, attract, kiosk or quitting, and nothing saved (`app/play.rs`, `PlayApp`
+  in session mode). The page's bridge connects as it loads, with every online mode
+  `hub:multiplayer` names. The window starts on the empty scene; once the hub says who plays,
+  the round's scene is built (a moment's from `session_seed(info.seed, id)`, the parallel
+  round's from `session_seed(info.seed, "parallel")`), held still, and `ready()` follows with
+  no key press. Until the start the frame is only cleared, so the first heavy draw waits for the
+  countdown (3, 2, 1 on screen). Parallel: progress about once a second until the result (the
+  game's progress x 1000 and its label), and `{time}` once the game says the round is finished;
+  at time-up a round still going reports `{score}`. Moments: `{won, time}` once the game decides, and at time-up a
+  moment still going as it stands (cleared only for a moment that `lasts`). After the result the
+  world holds; after `end` nothing is sent and the sound stops. Without WebGPU the page calls
+  `fail()`, and on a CPU adapter the round draws at low quality, at a small render scale, with
+  no shadowed lights, as Shardfall's does. The round runs every frame and, in the browser,
+  every 50 ms between frames.
+
+### Black Tap's rounds and moments
+`games/blacktap/session.toml` (`crates/blacktap/src/session.rs`) holds them;
+`games/blacktap/web/hub.json` lists the same (`crates/blacktap/tests/session.rs` checks).
+
+- **Parallel ("Finish the Round faster than the other captains", 5 minutes):** Round 1 or 4,
+  drawn by the round's seed (`blacktap/session/<n>`), played alone from its own start; the time
+  to finish it is the result, and the Tab doesn't flow on. The bot takes about 25 s and 50 s on
+  every seed. Round 2's chase after the Restraint takes it 90 s to over 3 minutes by seed,
+  Round 3's fort 150-600 s, Round 5's stealth 90-200 s (far longer for a player who is seen),
+  and Round 6 is the finale: too long or too uneven for a race.
+- **Moments ("Clear each moment's goal before its time runs out"):** each a Round from one of
+  its checkpoints (`blacktap/moment/<id>`, built as `blacktap/round/N@step`), with a clock of its
+  own that runs only while the world does. The simulation clears it when its `won` condition
+  holds and fails it when its `fail` condition holds, the Round spills (the ship sinks, the
+  captain falls) or the clock runs out; a banner says which.
+
+| Moment | Verb | Seconds | Goal | From | Cleared when | The bot |
+|---|---|---|---|---|---|---|
+| `flotsam` | collect | 40 | Sail through three of the floating crates | Round 1, `flotsam` | 3 crates | 23-25 s |
+| `gunboat` | defeat | 60 | Sink a Temperance gunboat with your broadsides | Round 2, `gunboats` | one gunboat sunk | 29-45 s |
+| `boarding` | defeat | 30 | Board the Restraint and beat Captain Sobers' crew | Round 2, `board` | `boarding_won` | 10 s |
+| `chapel` | climb | 30 | Climb to the top of the chapel tower | Round 4, `chapel` | `on_chapel_perch` | 19 s |
+| `leap` | jump | 12 | Leap from the chapel tower into the hay cart | Round 4, `leap` | `leaped` | 3 s |
+| `infiltrate` | sneak | 20 | Slip into Fort Abstinence before a guard sees you | Round 6, its start | `in_fort`; failed if `detected` | 3 s |
+| `drye` | defeat | 40 | Assassinate Commodore Drye | Round 6, its start | `drye_dead` | 9 s |
+| `dive` | escape | 20 | Dive from the fort and swim back to the Black Tap | Round 6, `dive` | at the helm | 9 s |
+
+The bot's times are from twelve seeds. Left alone, each moment runs out and is failed. Round 3's
+batteries were left out: on 2 seeds in 12 the bot's first pass leaves the West Battery standing
+and it needs 73-84 s.
+
+### The flag, and turning sessions on
+`games/blacktap/web/hub.json` says `"session": 0`, so the page Black Tap hands to 52in1 carries
+the catalogue's tags alone: the hub's harness needs a working WebGPU browser, and this
+container's Chrome 158 destroys the device under SwiftShader (docs/BUILD_LOG.md, 2026-11-28).
+`--sessions` builds the session page from the same file: `hub:session 1`, `hub:multiplayer`
+`parallel 1-4, moments 1-4`, the session tags, one `hub:moment` per moment and the session client
+as the first script. The hub's checker passes both with 0 failures and 0 warnings.
+
+On a machine with a GPU and Chrome or Edge (WebGPU on):
+
+```bash
+scripts/hub-package.sh --game blacktap --model "Claude Opus 5.5" --effort xhigh --sessions
+pip install playwright && python3 -m playwright install chromium   # once
+python3 -P scripts/hub_check.py target/hub/package/games/assassins-keg-black-tap.html --gpu
+```
+
+`hub_check.py` fetches the hub's harness (`harness.html`, `bridge.js`, `round.js`) from
+52in1.com into `.cache/harness`, serves it beside the page and plays the hub's own cases for
+the page's modes: parallel and moments at 1 and 2 players on a poor network
+(`latency=150&jitter=50&loss=5`). `--gpu` opens a visible browser on the machine's own GPU
+(`--channel chrome` or `msedge` uses the installed one); without it the run uses SwiftShader.
+Each case prints PASS or FAIL with the checks that failed; a case passes when the harness's
+`window.__hubCheck.pass` is true. By hand: serve `.cache/harness` (`python3 -m http.server`) and
+open `harness.html?game=game.html&players=2&auto=1&mode=parallel` (or `&mode=moments`, with
+`&moment=gunboat,chapel,dive` to pick them). In a 52in1 checkout, `node scripts/hub-check.mjs`
+on the page runs the hub's own test the same way.
+
+When every case passes: set `"session": 1` in `games/blacktap/web/hub.json`, rebuild the package
+without `--sessions` (it now writes the session page) and log the run in docs/BUILD_LOG.md.

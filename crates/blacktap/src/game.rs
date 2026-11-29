@@ -4,7 +4,9 @@
 //! - `blacktap/title`: the title screen's live backdrop;
 //! - `blacktap/demo/<n>`: attract segment n (the bot plays, `showcase` personality);
 //! - `blacktap/freeroam`: the isles after the Tab;
-//! - `blacktap/drydock`: the developer level.
+//! - `blacktap/drydock`: the developer level;
+//! - `blacktap/session/<n>` and `blacktap/moment/<id>`: a 52in1 session's parallel Round and
+//!   its moments (`session.rs`).
 //!
 //! Rules live in `rounds.rs` (the missions' vocabulary), `sea.rs` (ships), `foot.rs` (land),
 //! presentation in `present.rs`, the bot in `bot.rs`.
@@ -215,6 +217,9 @@ pub struct BlackTap {
     /// The Drydock's state (stations, pads).
     #[serde(default)]
     pub dock: crate::drydock::Dock,
+    /// A 52in1 session's round (`session.rs`): a parallel Round or a moment. None in the game.
+    #[serde(default)]
+    pub session: Option<crate::session::Play>,
     /// Events to emit in the next `post` (from places without the event list).
     #[serde(skip)]
     pub pending_events: Vec<SimEvent>,
@@ -227,8 +232,12 @@ pub struct BlackTap {
     world: Option<Arc<World>>,
 }
 
-/// Parses a scene name's rest into a mode, a Round, a demo segment and a start step.
-fn parse_scene(rest: Option<&str>) -> Result<(Mode, u8, Option<u8>, Option<String>)> {
+/// A scene: its mode, Round, attract segment, start step and session part.
+type SceneParts = (Mode, u8, Option<u8>, Option<String>, Option<crate::session::Play>);
+
+/// Parses a scene name's rest into a mode, a Round, a demo segment, a start step and a
+/// session's part.
+fn parse_scene(rest: Option<&str>) -> Result<SceneParts> {
     let rest = rest.unwrap_or("");
     let (rest, step) = match rest.split_once('@') {
         Some((r, s)) => (r, Some(s.to_string())),
@@ -236,13 +245,28 @@ fn parse_scene(rest: Option<&str>) -> Result<(Mode, u8, Option<u8>, Option<Strin
     };
     let parts: Vec<&str> = rest.split('/').filter(|p| !p.is_empty()).collect();
     Ok(match parts.as_slice() {
-        [] => (Mode::Tab, 1, None, step),
-        ["title"] => (Mode::Title, 1, None, None),
-        ["drydock"] => (Mode::Drydock, 1, None, None),
-        ["freeroam"] => (Mode::FreeRoam, 6, None, None),
+        [] => (Mode::Tab, 1, None, step, None),
+        ["title"] => (Mode::Title, 1, None, None, None),
+        ["drydock"] => (Mode::Drydock, 1, None, None, None),
+        ["freeroam"] => (Mode::FreeRoam, 6, None, None, None),
         ["round", n] => {
             let n: u8 = n.parse().map_err(|_| anyhow!("blacktap/round/<1-6>: '{n}'"))?;
-            (Mode::Tab, n.clamp(1, 6), None, step)
+            (Mode::Tab, n.clamp(1, 6), None, step, None)
+        }
+        ["session", n] => {
+            let n: u8 = n.parse().map_err(|_| anyhow!("blacktap/session/<1-6>: '{n}'"))?;
+            (Mode::Tab, n.clamp(1, 6), None, None, Some(crate::session::Play::Round))
+        }
+        ["moment", id] => {
+            let c = crate::content::load()?;
+            let Some(m) = c.session.moment(id) else {
+                let ids: Vec<&str> = c.session.moment.iter().map(|m| m.id.as_str()).collect();
+                bail!("no moment '{id}' (session.toml: {})", ids.join(", "));
+            };
+            let first = c.missions.get(m.round as usize - 1).and_then(|d| d.step.first()).is_some_and(|s| s.id == m.step);
+            let moment =
+                crate::session::Moment { id: m.id.clone(), seconds: m.seconds as f32, left: m.seconds as f32, outcome: None };
+            (Mode::Tab, m.round.clamp(1, 6), None, (!first).then(|| m.step.clone()), Some(crate::session::Play::Moment(moment)))
         }
         ["demo", n] => {
             let n: u8 = n.parse().map_err(|_| anyhow!("blacktap/demo/<1-5>: '{n}'"))?;
@@ -254,15 +278,18 @@ fn parse_scene(rest: Option<&str>) -> Result<(Mode, u8, Option<u8>, Option<Strin
                 4 => (5, Some("key".to_string())),
                 _ => (6, Some("dive".to_string())),
             };
-            (Mode::Tab, round, Some(n.clamp(1, 5)), step)
+            (Mode::Tab, round, Some(n.clamp(1, 5)), step, None)
         }
-        other => bail!("unknown blacktap scene '{}' (title, round/<n>[@step], demo/<n>, freeroam, drydock)", other.join("/")),
+        other => bail!(
+            "unknown blacktap scene '{}' (title, round/<n>[@step], demo/<n>, freeroam, drydock, session/<n>, moment/<id>)",
+            other.join("/")
+        ),
     })
 }
 
 /// Builds a scene: the rest of its name after `blacktap/`.
 pub fn build(sim: &mut Sim, rest: Option<&str>) -> Result<()> {
-    let (mode, round, demo, step) = parse_scene(rest)?;
+    let (mode, round, demo, step, session) = parse_scene(rest)?;
     let content = crate::content::load()?;
     let level = if mode == Mode::Drydock { "drydock.toml" } else { "tab1.toml" };
     let world = crate::world::load(&crate::data(level).ok_or_else(|| anyhow!("games/blacktap/{level} is missing"))?)?;
@@ -315,6 +342,7 @@ pub fn build(sim: &mut Sim, rest: Option<&str>) -> Result<()> {
         best_round: 0,
         save_for: 0.0,
         dock: crate::drydock::Dock::default(),
+        session,
         pending_events: Vec::new(),
         tool_press: 0,
         content: Some(content.clone()),
@@ -790,8 +818,9 @@ impl Game for BlackTap {
                 return;
             }
         }
-        if self.mode == Mode::Tab && self.spilled.is_none() {
-            let Some(def) = c.missions.get(self.round as usize - 1).cloned() else { return };
+        if let Some(def) =
+            c.missions.get(self.round as usize - 1).cloned().filter(|_| self.mode == Mode::Tab && self.spilled.is_none())
+        {
             let mut answers: BTreeMap<String, bool> = BTreeMap::new();
             for name in def.game_names().0 {
                 let v = crate::rounds::eval(self, sim, &name);
@@ -805,8 +834,8 @@ impl Game for BlackTap {
                 *t += dt;
                 if *t > 4.0 {
                     self.between = None;
-                    if self.demo.is_some() {
-                        // Attract segments end with their Round.
+                    if self.demo.is_some() || self.session.is_some() {
+                        // Attract segments and a session's Round end with their Round.
                     } else if self.round < 6 {
                         let next = self.round + 1;
                         self.start_round(sim, next, false, None);
@@ -816,6 +845,8 @@ impl Game for BlackTap {
                 }
             }
         }
+        // A session's moment: its clock and its outcome, after the Round's own rules.
+        crate::session::post(self, sim, sim.dt());
     }
 
     fn hud(&self, _sim: &Sim) -> Vec<String> {
@@ -927,6 +958,14 @@ impl Game for BlackTap {
     fn command(&mut self, sim: &mut Sim, name: &str, args: &serde_json::Value) -> Option<Result<serde_json::Value, String>> {
         self.caches();
         crate::commands::command(self, sim, name, args)
+    }
+
+    fn session_status(&self, _sim: &Sim) -> Option<pav_core::games::SessionStatus> {
+        crate::session::status(self)
+    }
+
+    fn moment_outcome(&self, _sim: &Sim) -> Option<bool> {
+        crate::session::moment_outcome(self)
     }
 }
 

@@ -87,6 +87,13 @@ Menus and settings belong to a console-style front end played with a controller 
 "toast.survey" = { one = "Survey complete: {count} place revealed", other = "Survey complete: {count} places revealed" }
 "banner.spilled" = "SPILLED"
 "banner.spilled.sub" = "Back to the last checkpoint"
+# 52in1 sessions (session.toml): a moment's clock and outcome, and the standing on the hub's
+# scoreboard.
+"hud.moment.time" = "{seconds} s left"
+"moment.cleared" = "CLEARED"
+"moment.failed" = "FAILED"
+"session.progress" = "Round {round}: objective {step} of {steps}"
+"session.finished" = "Round complete"
 
 # On land: the town, the fort and what the player finds.
 "stealth.alarm" = "The bells! The fort is roused."
@@ -245,6 +252,11 @@ Menus and settings belong to a console-style front end played with a controller 
 "toast.survey" = "From a lookout: {count} hidden places now show on the map."
 "banner.spilled" = "The player failed (the ship sank or the player was caught): like a spilled drink. In capitals."
 "banner.spilled.sub" = "Under SPILLED: the game goes back to the last checkpoint."
+"hud.moment.time" = "A 52in1 moment (a short challenge from a Round): the seconds left, over its time bar."
+"moment.cleared" = "A 52in1 moment's banner: the player did what it asked in time. In capitals."
+"moment.failed" = "A 52in1 moment's banner: the time ran out, or the player sank, fell or was seen. In capitals."
+"session.progress" = "A 52in1 session's scoreboard: how far this player is in the Round they race through."
+"session.finished" = "A 52in1 session's scoreboard: this player has finished the Round."
 "stealth.alarm" = "The fort's alarm bells ring."
 "stealth.contract" = "The tavern's job: a tax collector to deal with, walking the town (Dryport, a place)."
 "stealth.contract_done" = "The job is done: the reward (reales are coins)."

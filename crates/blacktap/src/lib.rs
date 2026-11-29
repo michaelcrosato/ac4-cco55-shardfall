@@ -18,6 +18,7 @@ pub mod paths;
 pub mod present;
 pub mod rounds;
 pub mod sea;
+pub mod session;
 pub mod stealth;
 pub mod traverse;
 pub mod vfx;
@@ -62,7 +63,8 @@ pub fn register() {
             game::build,
         )
         .with_front_end(front_end)
-        .with_lines(lines::book),
+        .with_lines(lines::book)
+        .with_session(session::info),
     );
     if let Some(text) = data("bindings.toml") {
         let file: BindingsFile = toml::from_str(&text).unwrap_or_default();

@@ -184,6 +184,9 @@ one table of which button, key or mouse button does what):
 - **Windows `.exe`:** `scripts/build-windows.sh` (after `scripts/setup-linux.sh`).
 - **Browser, one file:** `scripts/build-web.sh --single-file --scene <key> --title "My Game"
   --out out/mygame.html`: about 10 MB, runs from `file://` in Chrome or Edge (WebGPU).
+- **52in1 sessions:** `Entry::with_session` (the parallel round and the moments) and
+  `Game::session_status` / `Game::moment_outcome`, decided in your simulation: docs/AI_HUB.md,
+  "Games on the hook".
 
 ## Limits today
 - HUD: text lines only (captures draw them; `ui` reads them). Panels, bars or menus mean egui

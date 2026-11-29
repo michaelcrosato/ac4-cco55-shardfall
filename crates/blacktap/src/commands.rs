@@ -273,6 +273,34 @@ pub fn level_check(g: &BlackTap) -> Value {
             problems.push(format!("demo '{}': scene '{}' does not build", d.name, d.scene));
         }
     }
+    // 52in1 sessions (session.toml): Rounds that exist, moments from steps that exist, with
+    // conditions the game knows, and the protocol's rules.
+    for n in &c.session.parallel {
+        checked += 1;
+        if c.missions.get((*n as usize).wrapping_sub(1)).is_none() {
+            problems.push(format!("session.toml: parallel Round {n} does not exist"));
+        }
+    }
+    for m in &c.session.moment {
+        checked += 1;
+        let steps = c.missions.get((m.round as usize).wrapping_sub(1)).map(|d| &d.step);
+        if !steps.is_some_and(|s| s.iter().any(|s| s.id == m.step)) {
+            problems.push(format!(
+                "session.toml: moment '{}' starts at Round {} step '{}', which does not exist",
+                m.id, m.round, m.step
+            ));
+        }
+        for cnd in crate::session::game_names(m) {
+            checked += 1;
+            if !crate::rounds::known_cond(&cnd) {
+                problems.push(format!("session.toml: moment '{}': unknown game condition '{cnd}'", m.id));
+            }
+        }
+    }
+    checked += 1;
+    if let Err(e) = crate::session::info().check() {
+        problems.push(format!("session.toml: {e}"));
+    }
     // The geometry file built (a parse error is only logged at load, and the level would have
     // no islands or buildings at all).
     let pre = crate::island::prebuilt_file(&w.geometry);

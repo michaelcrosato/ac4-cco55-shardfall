@@ -3,12 +3,17 @@
 "Test it"; docs/AI_HUB.md). Each case is one harness run; it passes when the harness's
 window.__hubCheck.pass is true. The harness files come from 52in1 into .cache/harness.
 
-usage: python3 -P scripts/hub_check.py PAGE.html [CASE ...]   (-P, not -I: Playwright is a user package)
+usage: python3 -P scripts/hub_check.py PAGE.html [--gpu] [--channel chrome|msedge] [CASE ...]
+       (-P, not -I: Playwright is a user package)
 
 A CASE is the harness's query without game= and auto=, e.g. "mode=moments&players=2" or
 "mode=shared-world&how=versus&players=3&latency=150&jitter=50&loss=5". With none, it runs the
 hub's own set for every online mode the page's hub:multiplayer names. Software WebGPU
 (SwiftShader) is slow: a run takes minutes. Exits 1 when a case fails.
+
+--gpu plays in a visible browser on the machine's own GPU instead of SwiftShader (a machine
+with a real WebGPU browser: docs/AI_HUB.md, "Games on the hook"); --channel picks an installed
+Chrome or Edge rather than Playwright's Chromium.
 """
 import functools
 import http.server
@@ -25,6 +30,7 @@ from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parent.parent / ".cache" / "harness"
 NET = "latency=150&jitter=50&loss=5"
 FLAGS = ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=swiftshader"]
+GPU_FLAGS = ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist"]
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -62,9 +68,19 @@ def default_cases(html):
 
 
 def main():
-    if len(sys.argv) < 2:
+    args = sys.argv[1:]
+    gpu = "--gpu" in args
+    args = [a for a in args if a != "--gpu"]
+    channel = None
+    if "--channel" in args:
+        i = args.index("--channel")
+        if i + 1 >= len(args):
+            sys.exit("hub_check.py: --channel chrome or msedge")
+        channel = args[i + 1]
+        del args[i:i + 2]
+    if not args:
         sys.exit(__doc__)
-    page, asked = sys.argv[1], sys.argv[2:]
+    page, asked = args[0], args[1:]
     harness_files(page)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(ROOT)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -72,7 +88,7 @@ def main():
     cases = asked or default_cases(pathlib.Path(page).read_text(encoding="utf-8", errors="replace")[:600_000])
     failed = 0
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(args=FLAGS)
+        browser = pw.chromium.launch(args=GPU_FLAGS if gpu else FLAGS, headless=not gpu, channel=channel)
         for case in cases:
             ctx = browser.new_context(viewport={"width": 1280, "height": 900})
             p = ctx.new_page()

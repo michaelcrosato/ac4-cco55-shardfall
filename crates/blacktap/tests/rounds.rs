@@ -53,3 +53,29 @@ fn round_5_five_seeds() {
 fn round_6_five_seeds() {
     check(6, 1..=5, 16.0);
 }
+
+#[test]
+fn a_worn_out_restraint_is_disabled_never_sunk() {
+    // Running aground or burning wears a hull down between hits. The Restraint worn to 0 that
+    // way used to stay un-disabled until the next hit sank it: "Disable the TS Restraint" could
+    // then never be done (found by a session's parallel Round 2 on a seed of its own).
+    let mut sim = common::sim("blacktap/round/2@disable", 3);
+    let restraint = |sim: &mut pav_core::Sim| {
+        let g = sim.state.play.as_mut().and_then(|g| g.get_mut::<blacktap::game::BlackTap>()).unwrap();
+        let id = g.sea.by_tag("restraint").next().unwrap().id;
+        g.sea.ship_mut(id).unwrap().clone()
+    };
+    {
+        let g = sim.state.play.as_mut().and_then(|g| g.get_mut::<blacktap::game::BlackTap>()).unwrap();
+        let id = g.sea.by_tag("restraint").next().unwrap().id;
+        let r = g.sea.ship_mut(id).unwrap();
+        assert!(!r.disabled);
+        r.hull = 0.0;
+    }
+    for _ in 0..120 {
+        sim.step(&Default::default());
+    }
+    let r = restraint(&mut sim);
+    assert!(r.disabled && r.alive() && r.hull > 0.0, "disabled: {}, alive: {}, hull {}", r.disabled, r.alive(), r.hull);
+    assert_eq!(common::status(&sim)["step"], "board", "the Round goes on to the boarding");
+}
