@@ -4,18 +4,10 @@ Stages 1–4 of `docs/UPDATE_PLAN.md` got the game ready for 52in1 (AI Hub Catal
 v1, Session Protocol v1). Putting it on the wall is the owner's step: nothing here pushes to
 `michaelcrosato/52in1` or runs its ingest. These are the steps, in order.
 
-## 1. Land the stages on `main`
-PR #8 (branch `claude/busy-ptolemy-200kck`) holds Stages 2, 3 and 4 as separate commits, in that
-order (`docs/ESCALATIONS.md`, 2026-11-29: this session could push only that branch).
-- **It must not be squashed**: Stage 2 is the merge with shardfall's `d199a74`, which has to stay
-  an ancestor of `main`. The repository allows only squash merges, and this session may not push
-  to `main` itself.
-- **All three at once:** turn on "Allow merge commits" (Settings → General → Pull Requests) and
-  merge #8 with "Create a merge commit". Or, from your own clone, a fast-forward:
-  `git fetch origin claude/busy-ptolemy-200kck && git push origin FETCH_HEAD:main`.
-- **Stage 2 alone first:** `git fetch origin claude/busy-ptolemy-200kck && git push origin
-  d53130f:main` (Stage 2's last commit), then Stages 3 and 4 as later PRs, which can be squashed.
-- Afterwards, delete the local graft if your clone has one (`git replace -d 514fc6f`).
+## 1. Land the stages on `main` (done, 2026-11-29)
+PR #8 held Stages 2, 3 and 4. On the owner's word it was squash-merged as `3f82c89`, so `main`
+has shardfall `d199a74`'s files but not its history; the next engine sync grafts first
+(`ENGINE_UPSTREAM.md`).
 
 ## 2. Decide on sessions (optional, needs a GPU machine)
 The page says `hub:session 0` (catalogue only: the wall lists it and plays it alone) because
@@ -29,6 +21,9 @@ with a GPU and Chrome or Edge:
    the installed browser). Optionally `node scripts/hub-check.mjs` in a 52in1 checkout.
 4. If every case passes: set `"session": 1` in `games/blacktap/web/hub.json`, commit, and log the
    run in `docs/BUILD_LOG.md`. If one fails, leave it at 0 and file what failed.
+
+Sections 3 and 4 were done on 2026-11-29, on the owner's word (52in1 `287436e4`, BUILD_LOG).
+They stay as the steps for a later build (`--build v2`).
 
 ## 3. Make the package
 On the machine that has the 52in1 checkout (the covers are images and are never committed):

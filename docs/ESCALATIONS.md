@@ -40,6 +40,10 @@ whom (the user, or the agent after 15 minutes without a response), and the PR.
   `main` past the PR process on its own), so the call stays the user's: (a), or (b) done by the
   user.
 - **Meanwhile:** Stages 3 and 4 were built on #8's branch and are now on it (the entry above).
+- **Outcome (the user, 2026-11-29):** "squash it". #8 was squash-merged as `3f82c89`: `main`
+  holds Stages 2–4 exactly (its tree is #8's head), but `d199a74` is not an ancestor of `main`.
+  The next engine sync needs a graft again, as Stage 2 did (`git replace` of our last synced
+  commit with one whose parent is `d199a74`); `ENGINE_UPSTREAM.md` keeps the base findable.
 - **PR:** #8.
 
 ## 2026-10-27 — Vercel: deploy on merge again?

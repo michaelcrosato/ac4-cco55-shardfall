@@ -4,9 +4,12 @@ This repository vendors the **Pavilion** engine from **shardfall**:
 
 - Source: https://github.com/michaelcrosato/shardfall
 - **Base: `d199a74`** (2026-11-19, #107), workspace version 0.1.0.
-  - It was merged on 2026-11-28 (`docs/UPDATE_PLAN.md`, Stage 2) with a merge commit, so it is
-    an ancestor of `main`.
-  - The next sync is `git fetch up && git merge up/main`.
+  - It was merged on 2026-11-28 (`docs/UPDATE_PLAN.md`, Stage 2) with a merge commit, but PR #8
+    was squash-merged into `main` (`3f82c89`, the owner's call, 2026-11-29), so `d199a74` is not
+    an ancestor of `main`: `main` holds its files, not its history.
+  - The next sync grafts first, as Stage 2 did: `git replace --graft 3f82c89 e8754b8 d199a74`
+    (our squash, given shardfall's base as a second parent), then `git fetch up && git merge
+    up/main`, then `git replace -d 3f82c89`. Without the graft git sees no common base.
 - First vendored at `0098196` ("Co-op plan on hold (#74)"):
   - the file set was `git ls-files -- . ':!:pavilion-lite'`, imported unchanged;
   - the engine README is `docs/ENGINE_README.md`;
