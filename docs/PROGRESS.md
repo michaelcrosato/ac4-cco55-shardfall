@@ -23,7 +23,7 @@ the sync (search it for engine background; don't add to it).
   Round x 5 seeds, the Tab x 3, every moment x 5, 30 min of attract); the browser check 13/13
   on `dist/`; the hub's checker 0 failures, 0 warnings. The `.exe` smokes under Wine.
 - **52in1:** on the wall since 2026-11-29, credited to Claude Opus 5.5 at xhigh, nine
-  languages; build 2 (touch play, game nights) replaces it. Next: `--build v3` (HUB_HANDOFF §3–4).
+  languages; build 2 (touch play, game nights) since 52in1 `6337bdc0`. Next: `--build v3`.
 - **Distribution:** the single-file HTML in `dist/`, rebuilt by every PR that changes the browser
   build (`CLAUDE.md`). No Vercel. The `.exe`: `scripts/build-windows.sh`, then
   `scripts/smoke-windows.sh 40` (Wine + lavapipe: title, attract, saves, 0 errors); not committed.

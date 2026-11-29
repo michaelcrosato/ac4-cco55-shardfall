@@ -61,6 +61,11 @@ build on 52in1.
   and `touch` joins the controls.
 - **Tools:** `pav front screen=hud touch=true width=540 height=960` draws the controls over the
   HUD and returns their layout.
+- **On the wall (build 2):** `scripts/hub-package.sh --build v2` from `main` (#10), in 52in1 as
+  its nightly replaces a build: the old page and strip out, the new one in with the old date (the
+  slug, votes and place in Newest kept), 686 lines and the catalogue entry translated into nine
+  languages (Sonnet 5.5 at medium, $5.37), `pnpm test` green on Node 24, hub-check's six session
+  cases passed on the final page; 52in1 `6337bdc0`, live (the old address answers 404).
 
 **Verified**
 - `scripts/check.sh --full`: all green, 800 tests (each Round x 5 seeds, the Tab x 3, every
