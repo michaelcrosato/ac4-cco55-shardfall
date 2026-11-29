@@ -6,6 +6,20 @@ unanswered, and every call made without a response. Newest first.
 Each entry: the date, the principle or approval involved, the question, what was decided and by
 whom (the user, or the agent after 15 minutes without a response), and the PR.
 
+## 2026-11-29 — Assassin's Keg: Stages 3 and 4 ride on PR #8 (a call made, later conflict)
+- **Conflict:** the `/goal` says each stage of `docs/UPDATE_PLAN.md` is its own PR, merged by the
+  agent. With #8 (Stage 2) still waiting on the user (the entry below), Stages 3 and 4 could not
+  go up as their own PRs: this session may push only `claude/busy-ptolemy-200kck`, which is #8's
+  branch, and a new PR needs a branch of its own. Left on local branches, they would be lost when
+  the container is reclaimed.
+- **Call made by the agent** (reported without stopping, as the doctrine asks after an unanswered
+  escalation): Stages 3 and 4 were pushed onto #8's branch as their own commits (a
+  fast-forward), so PR #8 now holds Stages 2–4 in order, all checked together
+  (`scripts/check.sh --full` on `035fd6a`). Stage 2 alone can still land first: its last commit
+  is `d53130f`. `docs/HUB_HANDOFF.md` §1 gives both ways.
+- **To undo:** reset the branch to `d53130f` and open Stages 3 and 4 as later PRs.
+- **PR:** #8.
+
 ## 2026-11-29 — Assassin's Keg: the engine sync can't be merged with a merge commit
 - **Conflict:** the user's `/goal` says Stage 2 of `docs/UPDATE_PLAN.md` lands with a merge
   commit, never a squash, so shardfall's `d199a74` stays an ancestor of `main`. The repository's
@@ -25,7 +39,7 @@ whom (the user, or the agent after 15 minutes without a response), and the PR.
   00:21 UTC. The session's permission system refused the push to `main` (an agent may not move
   `main` past the PR process on its own), so the call stays the user's: (a), or (b) done by the
   user.
-- **Meanwhile:** Stage 3 is built on #8's branch and goes up as its own PR once #8 lands.
+- **Meanwhile:** Stages 3 and 4 were built on #8's branch and are now on it (the entry above).
 - **PR:** #8.
 
 ## 2026-10-27 — Vercel: deploy on merge again?

@@ -13,7 +13,8 @@ here; read their Shardfall workflow this way:
   min of attract). The browser build is `scripts/build-game.sh` into `dist/`, checked with
   `node scripts/browser_check.mjs dist/<file>.html out/browser`.
 - Scenes: `blacktap` (the title; the app's default), `blacktap/round/N[@step]`,
-  `blacktap/freeroam`, `blacktap/drydock`. Game commands answer by name through `gcmd`
+  `blacktap/freeroam`, `blacktap/drydock`, and 52in1's `blacktap/session/N` and
+  `blacktap/moment/ID` (`docs/AI_HUB.md`, "Games on the hook"). Game commands answer by name through `gcmd`
   (`pav ship`, `pav mission`, `pav level_check` ...).
 
 Making a new game on the engine? Read `docs/MAKE_A_GAME.md`: the "Key rules" below apply to
