@@ -184,6 +184,7 @@ struct State {
 
 static STATE: RwLock<Option<State>> = RwLock::new(None);
 static SOURCE: RwLock<Option<fn() -> Book>> = RwLock::new(None);
+static KITS: RwLock<Vec<fn(&mut Book)>> = RwLock::new(Vec::new());
 static TRANSLATIONS: RwLock<Option<BTreeMap<String, Translation>>> = RwLock::new(None);
 
 /// Sets where the game's own lines come from (default: Shardfall's, `arpg::lines::book`).
@@ -192,12 +193,31 @@ pub fn set_source(f: fn() -> Book) {
     *STATE.write().unwrap() = None;
 }
 
+/// Adds a kit's own lines (a UI kit's menus and settings) to whatever book is in use: the
+/// game's lines win where an id is in both (`Book::add`).
+pub fn add_kit_lines(f: fn(&mut Book)) {
+    let mut kits = KITS.write().unwrap();
+    if !kits.iter().any(|k| std::ptr::fn_addr_eq(*k, f)) {
+        kits.push(f);
+    }
+    *STATE.write().unwrap() = None;
+}
+
+/// The book in use, kits' lines included (what `pav lines` prints and the page carries).
+pub fn full_book() -> Book {
+    let mut b = SOURCE.read().unwrap().map(|f| f()).unwrap_or_else(crate::arpg::lines::book);
+    for kit in KITS.read().unwrap().iter() {
+        kit(&mut b);
+    }
+    b
+}
+
 fn with_state<R>(f: impl FnOnce(&State) -> R) -> R {
     if let Some(s) = STATE.read().unwrap().as_ref() {
         return f(s);
     }
     // Shardfall's book unless another game set its own.
-    let book = Arc::new(SOURCE.read().unwrap().map(|f| f()).unwrap_or_else(crate::arpg::lines::book));
+    let book = Arc::new(full_book());
     let lang = book.language.clone();
     let state = State { book, lang, table: BTreeMap::new(), translated: Vec::new(), control: keyboard_label };
     let mut w = STATE.write().unwrap();

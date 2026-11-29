@@ -522,3 +522,20 @@ pub fn t_tour(s: &mut Session, a: &Args) -> Result<Output> {
     let meta = json!({ "path": path, "shots": names, "width": sw, "height": sh, "render_ms": t.elapsed().as_millis() });
     Ok(Output::Image { png, path: Some(path), meta })
 }
+
+/// Makes a hook game's line book the one in use, with the UI kit's lines when the game has a
+/// front end (`lines game=`, `front lang=`).
+pub fn use_game_lines(key: &str) -> Result<()> {
+    let g = pav_core::games::all().into_iter().find(|g| g.key == key).ok_or_else(|| {
+        anyhow::anyhow!(
+            "no game '{key}' (games: {})",
+            pav_core::games::all().iter().map(|g| g.key).collect::<Vec<_>>().join(", ")
+        )
+    })?;
+    let book = g.lines.ok_or_else(|| anyhow::anyhow!("game '{key}' has no line book"))?;
+    pav_core::lines::set_source(book);
+    if g.front_end.is_some() {
+        pav_core::lines::add_kit_lines(pav_front::lines::add_to);
+    }
+    Ok(())
+}

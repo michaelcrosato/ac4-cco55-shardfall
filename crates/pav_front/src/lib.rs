@@ -86,6 +86,7 @@ pub mod frontend;
 pub mod glyph;
 pub mod hud;
 pub mod input;
+pub mod lines;
 pub mod map;
 pub mod paint;
 pub mod raster;

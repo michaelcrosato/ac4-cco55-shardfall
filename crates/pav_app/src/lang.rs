@@ -10,13 +10,21 @@ use pav_core::lines;
 
 /// Reads the page's translations and chooses the language. Returns its code.
 pub fn init(asked: &str, prefs: &crate::save::Prefs) -> String {
-    pav_core::arpg::lines::install();
+    // The book of the game the app starts on: a game on the hook with its own (and the UI kit's
+    // lines, `pav_front`), else Shardfall's.
+    match game_lines() {
+        Some(book) => {
+            lines::set_source(book);
+            lines::add_kit_lines(pav_front::lines::add_to);
+        }
+        None => pav_core::arpg::lines::install(),
+    }
     lines::set_control_label(lines::keyboard_label);
     if let Some(t) = crate::platform::page_block("game-translations") {
         lines::set_translations(&t);
     }
     #[cfg(not(target_arch = "wasm32"))]
-    if let Ok(t) = std::fs::read_to_string(crate::boot::exe_dir().join("shardfall_translations.json")) {
+    if let Ok(t) = std::fs::read_to_string(crate::boot::exe_dir().join(format!("{}_translations.json", crate::save::prefix()))) {
         lines::set_translations(&t);
     }
     let mut wanted = Vec::new();
@@ -33,6 +41,12 @@ pub fn init(asked: &str, prefs: &crate::save::Prefs) -> String {
     crate::platform::set_page_language(&code);
     log::info!("language: {code} (of {})", lines::available().join(", "));
     code
+}
+
+/// The line book of the game the app starts on (`save::set_game`), if it has one.
+fn game_lines() -> Option<fn() -> pav_core::lines::Book> {
+    let key = crate::save::prefix();
+    pav_core::games::all().into_iter().find(|g| g.key == key).and_then(|g| g.lines)
 }
 
 /// Gives egui the fonts for the language in use, and for `names` (players' names from the AI

@@ -1,0 +1,16 @@
+# The kit's own words (pav_front: the title, menus, settings, credits, HUD frame and map), by id
+# (AI Hub Languages v1, docs/LANGUAGES.md). A game using the kit adds these to its line book
+# (`pav_core::lines::add_kit_lines(pav_front::lines::add_to)`); the game's own lines win.
+#
+# - Ids start with "front." and say where the line shows. Keep an id once a game is published:
+#   translations are filed under it.
+# - Whole sentences with {blanks}; {count} picks a plural form.
+# - [notes]: where a line shows. [max]: the width of a tight label, in characters.
+
+language = "en"
+
+[lines]
+
+[notes]
+
+[max]

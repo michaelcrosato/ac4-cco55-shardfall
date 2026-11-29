@@ -175,14 +175,23 @@ pub struct Entry {
     /// The app's front end for this game (title, menus, attract playlist, banks): a game with
     /// one starts on its title screen when it is the start scene.
     pub front_end: Option<fn() -> FrontEndInfo>,
+    /// The game's line book (AI Hub Languages v1, `crate::lines`): every word its players read,
+    /// by id. None: the game has no book (its text isn't translatable yet).
+    pub lines: Option<fn() -> crate::lines::Book>,
 }
 
 /// A [`GAMES`] line (or a [`register`] argument) for the game type `G`.
 pub const fn entry<G: Game>(about: &'static str, build: fn(&mut Sim, Option<&str>) -> Result<()>) -> Entry {
-    Entry { key: G::KEY, about, build, load: load_as::<G>, front_end: None }
+    Entry { key: G::KEY, about, build, load: load_as::<G>, front_end: None, lines: None }
 }
 
 impl Entry {
+    /// Gives the game its line book (`crate::lines::set_source` uses it when the game runs).
+    pub const fn with_lines(mut self, f: fn() -> crate::lines::Book) -> Self {
+        self.lines = Some(f);
+        self
+    }
+
     /// Gives the game a front end (title screen, menus, attract mode).
     pub const fn with_front_end(mut self, f: fn() -> FrontEndInfo) -> Self {
         self.front_end = Some(f);

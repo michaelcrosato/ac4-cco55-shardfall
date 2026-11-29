@@ -59,6 +59,7 @@ pub static TOOLS: &[Tool] = &[
         name: "lines",
         help: "Game text (AI Hub Languages): set the language, show a line, write the book.",
         args: &[
+            arg("game", "string", "a hook game's book (default: Shardfall's)"),
             arg("lang", "string", "code; tests: en-XA zh-XC ar-XB"),
             arg("id", "string", "a line to show"),
             arg("out", "string", "write the game-lines JSON here"),
@@ -1250,6 +1251,9 @@ fn t_status(s: &mut Session, _: &Args) -> Result<Output> {
 }
 
 fn t_lines(_: &mut Session, a: &Args) -> Result<Output> {
+    if let Some(key) = get_str(a, "game") {
+        crate::kit_tools::use_game_lines(key)?;
+    }
     if let Some(code) = get_str(a, "lang") {
         pav_core::lines::set_language(code);
     }

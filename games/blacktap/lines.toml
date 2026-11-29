@@ -1,0 +1,34 @@
+# The words players read in Assassin's Keg: Black Tap, by id (AI Hub Languages v1,
+# docs/LANGUAGES.md). The game's line book is this file, plus lines made from the other data
+# files (dialog, missions, credits...: crates/blacktap/src/lines.rs), plus the UI kit's own
+# lines (crates/pav_front/lines.toml). The web page carries the whole book as its game-lines
+# block; `pav lines game=blacktap out=FILE` writes it.
+#
+# - Ids: lowercase words joined by dots, saying where the line is used. Keep an id once the game
+#   is published: translations are filed under it. The kit's ids start with "front.".
+# - Whole sentences with {blanks}: never glue a sentence from pieces. {count} picks a plural form.
+# - [notes]: who speaks a line, to whom, where it shows. [max]: the width of a tight line.
+# - Developer text that shows in the game goes under ids starting with "dev.".
+
+language = "en"
+names = [
+    "Assassin's Keg", "Black Tap", "Old Bung", "Pip Carrow", "Ballast", "Captain Cask",
+    "Commodore Drye", "Captain Sobers", "Mother Molasses", "Isla Templanza", "Hook Key",
+    "Gull Rock", "Fort Abstinence", "Abstinence Head", "TS Restraint", "Temperance Navy",
+    "Last Call",
+]
+brief = """
+Assassin's Keg: Black Tap is a pirate action game, a parody of the great pirate open-sea games played completely straight. The player sails the brig Black Tap across a small Caribbean sea of three islands, trades broadsides with the Temperance Navy, swims ashore, climbs chapel towers, sneaks past guards and takes a fort from its commodore. It is told in six Rounds (missions), each a chapter of one evening's adventure.
+
+The joke is that the pirates are brewers and smugglers of grog, and their enemy is a navy of teetotallers: the Temperance Navy, its ships named after virtues (TS Restraint), its fort Fort Abstinence, its commanders Commodore Drye and Captain Sobers. Keep that wordplay where your language allows it; otherwise translate the meaning and keep the names. The tone is family-friendly: puns and dry jokes, no blood, alcohol only ever as a running joke, never shown as harmful or glamorous.
+
+The crew: Old Bung, the gruff old bosun; Pip Carrow, the young, eager lookout; Ballast, the ship's taciturn heavy; Captain Cask, the player character's captain; Mother Molasses, a smuggler who runs the tavern. Most lines are their short barks and briefings to the player; address the player with the familiar "you".
+
+Menus and settings belong to a console-style front end played with a controller on a TV: keep labels short (see [max]), and use the usual words your language's games use for Continue, New Game, Settings and so on.
+"""
+
+[lines]
+
+[notes]
+
+[max]

@@ -11,6 +11,7 @@ pub mod drydock;
 pub mod foot;
 pub mod game;
 pub mod island;
+pub mod lines;
 pub mod looks;
 pub mod map;
 pub mod paths;
@@ -60,7 +61,8 @@ pub fn register() {
             "Assassin's Keg: Black Tap — sail, swim, climb and strike across the Saltwind Isles.",
             game::build,
         )
-        .with_front_end(front_end),
+        .with_front_end(front_end)
+        .with_lines(lines::book),
     );
     if let Some(text) = data("bindings.toml") {
         let file: BindingsFile = toml::from_str(&text).unwrap_or_default();
