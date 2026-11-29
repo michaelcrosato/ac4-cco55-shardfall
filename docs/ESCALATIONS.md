@@ -6,6 +6,25 @@ unanswered, and every call made without a response. Newest first.
 Each entry: the date, the principle or approval involved, the question, what was decided and by
 whom (the user, or the agent after 15 minutes without a response), and the PR.
 
+## 2026-11-29 — Assassin's Keg: the engine sync can't be merged with a merge commit
+- **Conflict:** the user's `/goal` says Stage 2 of `docs/UPDATE_PLAN.md` lands with a merge
+  commit, never a squash, so shardfall's `d199a74` stays an ancestor of `main`. The repository's
+  settings allow only squash (and rebase) merges: GitHub answered PR #8's merge with "405 Merge
+  commits are not allowed on this repository".
+- **Why the others won't do:**
+  - A squash drops shardfall's history, so the next sync needs another graft.
+  - A rebase rewrites upstream's ~196 commits.
+- **Options for the user:**
+  - (a) turn on "Allow merge commits" (Settings → General → Pull Requests) and merge #8 with a
+    merge commit;
+  - (b) let the agent fast-forward `main` to #8's head, which already holds the merge commit
+    `5e19beb`; GitHub then marks #8 merged.
+- **Default if no answer in 15 minutes:** (b). It lands exactly the history the goal asked for, a
+  revert can roll it back, and the agent's push is refused if a branch rule forbids it.
+- **Decided by:** pending the user (asked in chat 2026-11-29). Stage 3 meanwhile builds on #8's
+  branch.
+- **PR:** #8.
+
 ## 2026-10-27 — Vercel: deploy on merge again?
 - **Question:** `CLAUDE.md` (2026-10-22) said never re-enable automatic deployments, and the user
   now said a merge should update the site. Main only with no-op builds skipped, or deploy only
