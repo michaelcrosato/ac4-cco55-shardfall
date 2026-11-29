@@ -188,8 +188,23 @@ fn gilrs_button(b: PadButton) -> Option<gilrs::Button> {
         PadButton::DPadRight => G::DPadRight,
         PadButton::Start => G::Start,
         PadButton::Select => G::Select,
-        PadButton::Touchpad => G::Mode,
+        // The PS button (gilrs's Mode, the standard mapping's 16) belongs to the system and to
+        // 52in1's bar: it maps to nothing. The touchpad isn't in the standard mapping.
+        PadButton::Touchpad => return None,
     })
+}
+
+/// The player's 52in1 music and effects volumes (1, 1 outside the hub).
+fn hub_volumes(hub: Option<&crate::hub::Settings>) -> (f32, f32) {
+    hub.map_or((1.0, 1.0), |h| (h.music.clamp(0.0, 1.0), h.effects.clamp(0.0, 1.0)))
+}
+
+/// Create and Options held together open 52in1's bar: that pair means nothing to the game.
+fn drop_hub_chord(held: &mut BTreeSet<PadButton>) {
+    if held.contains(&PadButton::Select) && held.contains(&PadButton::Start) {
+        held.remove(&PadButton::Select);
+        held.remove(&PadButton::Start);
+    }
 }
 
 const ALL_PAD: [PadButton; 17] = [
@@ -489,7 +504,9 @@ impl App {
         let mut now = PadNow::default();
         let Some(g) = &mut self.input.gilrs else { return now };
         while let Some(ev) = g.next_event() {
-            if let gilrs::EventType::ButtonPressed(..) = ev.event {
+            if let gilrs::EventType::ButtonPressed(b, _) = ev.event
+                && b != gilrs::Button::Mode
+            {
                 now.any = true;
             }
         }
@@ -507,6 +524,7 @@ impl App {
                     }
                 }
             }
+            drop_hub_chord(&mut now.held);
             use gilrs::Axis;
             now.left = deadzone(Vec2::new(gp.value(Axis::LeftStickX), gp.value(Axis::LeftStickY)), 0.18);
             now.right = deadzone(Vec2::new(gp.value(Axis::RightStickX), gp.value(Axis::RightStickY)), 0.2);
@@ -779,6 +797,12 @@ impl App {
         let scene = self.builder.build(&prev, &curr, alpha, &self.rig, aspect, &view, focus);
 
         // ---- sound
+        // In 52in1 the player's own volumes multiply the game's: music the music, effects every
+        // other sound (Catalogue v1, "Sound and vibration"). Their master volume is the hub's.
+        if crate::hub::settings_changed() {
+            self.hub_settings = crate::hub::settings();
+        }
+        let (hub_music, hub_effects) = hub_volumes(self.hub_settings.as_ref());
         if let Some(a) = &self.audio {
             if !p.banks_loaded {
                 p.banks_loaded = true;
@@ -786,11 +810,11 @@ impl App {
             }
             let s = p.fe.settings().audio.clone();
             a.set_bus(pav_audio::Bus::Master, s.master);
-            a.set_bus(pav_audio::Bus::Music, s.music);
-            a.set_bus(pav_audio::Bus::Sfx, s.sfx);
-            a.set_bus(pav_audio::Bus::Ambience, s.ambience);
-            a.set_bus(pav_audio::Bus::Voice, s.voice);
-            a.set_bus(pav_audio::Bus::Ui, s.ui);
+            a.set_bus(pav_audio::Bus::Music, s.music * hub_music);
+            a.set_bus(pav_audio::Bus::Sfx, s.sfx * hub_effects);
+            a.set_bus(pav_audio::Bus::Ambience, s.ambience * hub_effects);
+            a.set_bus(pav_audio::Bus::Voice, s.voice * hub_effects);
+            a.set_bus(pav_audio::Bus::Ui, s.ui * hub_effects);
             let target = p.last_hint.map(|h| h.target).unwrap_or(curr.focus);
             let right = p.last_hint.map(|h| {
                 let f = h.forward_xz();
@@ -954,5 +978,32 @@ fn load_banks(a: &pav_audio::AudioOut, info: &FrontEndInfo) {
         if let Err(e) = r {
             log::warn!("audio bank '{name}': {e:#}");
         }
+    }
+}
+
+#[cfg(test)]
+mod hub_buttons_tests {
+    use super::*;
+
+    #[test]
+    fn the_hubs_buttons_mean_nothing_to_the_game() {
+        // The PS button is the system's and 52in1's.
+        assert_eq!(gilrs_button(PadButton::Touchpad), None);
+        assert!(ALL_PAD.iter().filter_map(|b| gilrs_button(*b)).all(|g| g != gilrs::Button::Mode));
+        // Create + Options together: neither the map nor pause.
+        let mut held: BTreeSet<PadButton> = [PadButton::Select, PadButton::Start, PadButton::South].into_iter().collect();
+        drop_hub_chord(&mut held);
+        assert_eq!(held.into_iter().collect::<Vec<_>>(), vec![PadButton::South]);
+        // Either alone still works.
+        let mut alone: BTreeSet<PadButton> = [PadButton::Start].into_iter().collect();
+        drop_hub_chord(&mut alone);
+        assert!(alone.contains(&PadButton::Start));
+    }
+
+    #[test]
+    fn the_hubs_volumes_scale_the_games() {
+        assert_eq!(hub_volumes(None), (1.0, 1.0));
+        let h: crate::hub::Settings = serde_json::from_str(r#"{"music":0.5,"effects":0.25,"vibration":1.0}"#).unwrap();
+        assert_eq!(hub_volumes(Some(&h)), (0.5, 0.25));
     }
 }

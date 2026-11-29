@@ -22,6 +22,9 @@ pub struct Gfx {
     pub vsync: bool,
     pub adapter_name: String,
     pub gpu_errors: Arc<std::sync::atomic::AtomicU32>,
+    /// The device was lost (a driver reset, the browser stopping WebGPU): nothing more is drawn,
+    /// since any GPU call on a lost device can fail (wgpu panics on a buffer it can't map).
+    pub lost: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Gfx {
@@ -67,13 +70,18 @@ impl Gfx {
         })
         .await?;
         let gpu_errors = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let lost = Arc::new(std::sync::atomic::AtomicBool::new(false));
         {
             let errs = gpu_errors.clone();
             device.on_uncaptured_error(Arc::new(move |e| {
                 errs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 log::error!("GPU error: {e}");
             }));
-            device.set_device_lost_callback(|reason, msg| log::error!("GPU device lost ({reason:?}): {msg}"));
+            let gone = lost.clone();
+            device.set_device_lost_callback(move |reason, msg| {
+                gone.store(true, std::sync::atomic::Ordering::Relaxed);
+                log::error!("GPU device lost ({reason:?}): {msg}");
+            });
         }
         let size = window.inner_size();
         let config = stage("surface configure", || {
@@ -96,11 +104,16 @@ impl Gfx {
             Ok((egui_wgpu::Renderer::new(&device, config.format, egui_wgpu::RendererOptions::default()), String::new()))
         })?;
         let adapter_name = gpu::describe(&adapter.get_info());
-        Ok(Self { window, surface, adapter, device, queue, config, renderer, egui, vsync, adapter_name, gpu_errors })
+        Ok(Self { window, surface, adapter, device, queue, config, renderer, egui, vsync, adapter_name, gpu_errors, lost })
+    }
+
+    /// The device is gone: draw nothing more (`App` reports it once).
+    pub fn is_lost(&self) -> bool {
+        self.lost.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {
-        if w == 0 || h == 0 {
+        if w == 0 || h == 0 || self.is_lost() {
             return;
         }
         self.config.width = w;
@@ -110,6 +123,9 @@ impl Gfx {
 
     pub fn set_vsync(&mut self, on: bool) {
         self.vsync = on;
+        if self.is_lost() {
+            return;
+        }
         let caps = self.surface.get_capabilities(&self.adapter);
         self.config.present_mode = present_mode(&caps, on);
         self.surface.configure(&self.device, &self.config);
@@ -140,6 +156,9 @@ impl Gfx {
     /// applied (and the delta cleared), even when the frame is skipped.
     pub fn draw(&mut self, scene: &Scene, ui: Option<(&[egui::ClippedPrimitive], &mut egui::TexturesDelta, f32)>) -> bool {
         let mut ui = ui;
+        if self.is_lost() {
+            return false;
+        }
         if let Some((_, textures, _)) = ui.as_mut() {
             for (id, deltas) in &textures.set {
                 for delta in deltas {

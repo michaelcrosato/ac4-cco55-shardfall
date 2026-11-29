@@ -153,18 +153,28 @@ pub fn system_languages() -> Vec<String> {
         .collect()
 }
 
-/// The player's saved language choice (the Language menu), under `lang:` and the page's path.
+/// Where the language choice is kept: Shardfall's under `lang:` and the page's path; a game on
+/// the hook's under its own prefix (`<game>_lang`), like every key it keeps.
+#[cfg(target_arch = "wasm32")]
+fn language_key(path: String) -> String {
+    match crate::save::prefix() {
+        "shardfall" => format!("lang:{path}"),
+        game => format!("{game}_lang"),
+    }
+}
+
+/// The player's saved language choice (the Language menu).
 #[cfg(target_arch = "wasm32")]
 pub fn saved_language() -> Option<String> {
     let w = web_sys::window()?;
-    let key = format!("lang:{}", w.location().pathname().ok()?);
+    let key = language_key(w.location().pathname().ok()?);
     w.local_storage().ok()??.get_item(&key).ok()?
 }
 
 #[cfg(target_arch = "wasm32")]
 pub fn save_language(code: &str) {
     let Some(w) = web_sys::window() else { return };
-    let key = format!("lang:{}", w.location().pathname().unwrap_or_default());
+    let key = language_key(w.location().pathname().unwrap_or_default());
     if let Some(s) = w.local_storage().ok().flatten() {
         let _ = s.set_item(&key, code);
     }

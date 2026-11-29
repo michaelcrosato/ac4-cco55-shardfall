@@ -43,7 +43,7 @@ use pav_ui::{arpg_items, arpg_ui, touch};
 fn fatal(msg: &str) -> ! {
     let path = boot::diag().log_path.display().to_string();
     log::error!("fatal: {msg}");
-    platform::error_box("Shardfall could not start", &format!("{msg}\n\nThe full log is in:\n{path}"));
+    platform::error_box(&format!("{} could not start", save::title()), &format!("{msg}\n\nThe full log is in:\n{path}"));
     std::process::exit(1);
 }
 

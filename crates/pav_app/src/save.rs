@@ -7,6 +7,30 @@ use std::collections::BTreeMap;
 
 use pav_core::arpg::hero::Hero;
 
+/// The game whose saves these are: every file and storage key starts with it. Shardfall's by
+/// default; a game on the hook that the app starts on sets its own key (`set_game`), so games
+/// sharing one storage origin (the 52in1 hub) never read or write each other's keys.
+static GAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+static TITLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Names the game these saves belong to, and its title for messages (once, at start; later
+/// calls are ignored).
+pub fn set_game(key: &str, title: &str) {
+    let _ = GAME.set(key.to_string());
+    let _ = TITLE.set(title.to_string());
+}
+
+/// The game's name for messages (error boxes): its title, else Shardfall.
+pub fn title() -> &'static str {
+    TITLE.get().map(String::as_str).unwrap_or("Shardfall")
+}
+
+/// The prefix of every save file and storage key: the game's key, else `shardfall`.
+pub fn prefix() -> &'static str {
+    GAME.get().map(String::as_str).unwrap_or("shardfall")
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 struct SaveFile {
     version: u32,
@@ -18,7 +42,7 @@ struct SaveFile {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn path() -> std::path::PathBuf {
-    crate::boot::exe_dir().join("shardfall_save.json")
+    crate::boot::exe_dir().join(format!("{}_save.json", prefix()))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -27,13 +51,15 @@ fn storage() -> Option<web_sys::Storage> {
 }
 
 #[cfg(target_arch = "wasm32")]
-const KEY: &str = "shardfall_save";
+fn key() -> String {
+    format!("{}_save", prefix())
+}
 
 fn read_text() -> Option<String> {
     #[cfg(not(target_arch = "wasm32"))]
     return std::fs::read_to_string(path()).ok();
     #[cfg(target_arch = "wasm32")]
-    return storage()?.get_item(KEY).ok()?;
+    return storage()?.get_item(&key()).ok()?;
 }
 
 /// The saved hero and the others waiting in the hall, if there is a save (and it reads).
@@ -62,7 +88,7 @@ pub fn write(hero: &Hero, roster: &BTreeMap<String, Hero>) {
         }
     }
     #[cfg(target_arch = "wasm32")]
-    if storage().and_then(|s| s.set_item(KEY, &text).ok()).is_none() {
+    if storage().and_then(|s| s.set_item(&key(), &text).ok()).is_none() {
         log::warn!("could not save to local storage");
     }
 }
@@ -73,7 +99,7 @@ pub fn erase() {
     let _ = std::fs::remove_file(path());
     #[cfg(target_arch = "wasm32")]
     if let Some(s) = storage() {
-        let _ = s.remove_item(KEY);
+        let _ = s.remove_item(&key());
     }
 }
 
@@ -144,17 +170,26 @@ impl Default for Prefs {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn prefs_path() -> std::path::PathBuf {
-    crate::boot::exe_dir().join("shardfall_prefs.json")
+    crate::boot::exe_dir().join(format!("{}_prefs.json", prefix()))
 }
 
 #[cfg(target_arch = "wasm32")]
-const PREFS_KEY: &str = "shardfall_prefs";
+fn prefs_key() -> String {
+    format!("{}_prefs", prefix())
+}
 
 pub fn load_prefs() -> Prefs {
+    // Natively, a game's first start reads the preferences it kept under Shardfall's name before
+    // it had its own (once: the next save writes its own file). Never on the web, where the
+    // other key belongs to Shardfall.
     #[cfg(not(target_arch = "wasm32"))]
-    let text = std::fs::read_to_string(prefs_path()).ok();
+    let text = std::fs::read_to_string(prefs_path()).ok().or_else(|| {
+        (prefix() != "shardfall")
+            .then(|| std::fs::read_to_string(crate::boot::exe_dir().join("shardfall_prefs.json")).ok())
+            .flatten()
+    });
     #[cfg(target_arch = "wasm32")]
-    let text = storage().and_then(|s| s.get_item(PREFS_KEY).ok().flatten());
+    let text = storage().and_then(|s| s.get_item(&prefs_key()).ok().flatten());
     text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
@@ -165,7 +200,7 @@ pub fn save_prefs(p: &Prefs) {
         log::warn!("could not write {}", prefs_path().display());
     }
     #[cfg(target_arch = "wasm32")]
-    if storage().and_then(|s| s.set_item(PREFS_KEY, &text).ok()).is_none() {
+    if storage().and_then(|s| s.set_item(&prefs_key(), &text).ok()).is_none() {
         log::warn!("could not save preferences");
     }
 }

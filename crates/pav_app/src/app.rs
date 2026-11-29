@@ -252,8 +252,13 @@ impl App {
         // starts on Shardfall: a game on the hook (`pav_core::games`) never gets that path.
         let hook_game = pav_core::games::all()
             .iter()
-            .any(|g| settings.scene == g.key || settings.scene.strip_prefix(g.key).is_some_and(|rest| rest.starts_with('/')));
-        let in_round = crate::hub::active() && !hook_game;
+            .find(|g| settings.scene == g.key || settings.scene.strip_prefix(g.key).is_some_and(|rest| rest.starts_with('/')))
+            .map(|g| (g.key, g.front_end.map(|f| f().title)));
+        // That game's saves and storage keys carry its own name (`save::prefix`).
+        if let Some((key, title)) = &hook_game {
+            crate::save::set_game(key, title.as_deref().unwrap_or(key));
+        }
+        let in_round = crate::hub::active() && hook_game.is_none();
         if in_round {
             // A session opens straight into the round: the round's world replaces this one
             // once the hub has said who plays.
@@ -2605,7 +2610,20 @@ impl App {
         let msg = format!("{e:#}");
         crate::hub::fail(&msg);
         #[cfg(target_arch = "wasm32")]
-        crate::platform::error_box("Shardfall could not start", &msg);
+        crate::platform::error_box(&format!("{} could not start", crate::save::title()), &msg);
+        self.fatal = Some(msg);
+        el.exit();
+    }
+
+    /// The GPU device is gone (`Gfx::lost`): say so once and stop, rather than draw on it.
+    fn lost_device(&mut self, el: &ActiveEventLoop) {
+        let msg = "The graphics device was lost (the GPU driver reset, or the browser stopped WebGPU). \
+                   Reload the page or restart the game to play again."
+            .to_string();
+        log::error!("{msg}");
+        crate::hub::fail(&msg);
+        #[cfg(target_arch = "wasm32")]
+        crate::platform::error_box(&format!("{} stopped", crate::save::title()), &msg);
         self.fatal = Some(msg);
         el.exit();
     }
@@ -2623,6 +2641,10 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if self.fatal.is_none() && self.gfx.as_ref().is_some_and(|g| g.is_lost()) {
+            self.lost_device(el);
+            return;
+        }
         if self.play.is_some() {
             // The game's front end: no engine touch controls, F-keys or demo shortcuts.
             if let WindowEvent::Touch(_) = &event {
