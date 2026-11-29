@@ -6,6 +6,82 @@ compactions: after any restart read §14, then the top of this file, then `git l
 
 ---
 
+## 2026-11-29 — Touch play on phones (portrait and landscape); game nights on (build 2)
+
+The owner's `/goal`: sessions on; touch-only devices played in portrait (9:16) and landscape
+(16:9), the mobile UI redesigned where needed, touch an add-on that never changes pad or mouse
+and keyboard play; swipes dismiss, multitouch, context pop-ups, simple assists; then replace the
+build on 52in1.
+
+**Built**
+- **`pav_front::touch`** (the kit): a game's `[touch]` layout in `bindings.toml` (main buttons
+  and small ones per context, `foot` or `ship`; the assist bit; run, confirm, skip and map
+  actions). Each finger keeps one role until it lifts: a floating move stick where the left
+  thumb lands (past the rim it follows; at the rim on foot it holds `run`), a look drag
+  anywhere else, a button (held while touched; `toggle` buttons flip), or a pop-up.
+  - **Context pop-ups:** the game's prompts become pills above the buttons (portrait) or beside
+    them (landscape); a prompt that names a gesture rather than a button ("Raise the sails")
+    shows as words instead. A cinematic gets a hold-to-skip pill, the map a Close pill; the
+    game's choices (plunder tiles, results) are tapped where they are: a tap on another choice
+    steps the focus there, a tap on the chosen one confirms.
+  - **Flicks:** a quick swipe that starts on a toast, a subtitle, a banner or the objective
+    dismisses it until it leaves the screen (`hud::touch_targets`, `hud::without_dismissed`);
+    in a menu a flick is Back.
+  - **Sizes from the shorter side** (68 "mm"): the controls keep their size in both
+    orientations. Landscape: small buttons along the top beside pause and the map; portrait:
+    above the stick. `cargo test -p pav_front --lib touch` checks every control is on screen and
+    none overlap, in 16:9 and 9:16, and the roles, holds, toggles, flicks and taps.
+- **The UI scales by the shorter side** (`pav_front::pixels_per_point`): a portrait phone is
+  1080 × 1920 points, so text keeps its size when the phone turns; landscape and desktop are as
+  before. The HUD keeps clear of the controls (`HudEnv::touch`), leaves its prompts and hint
+  bars to touch, moves the compass and the objective under the top row, keeps portrait
+  subtitles above the ship's widget, and on narrow screens wraps the objective, sets tiles two
+  to a row, stacks the results' panel and its choices, and puts the pause card under the menu
+  (`cargo test -p pav_front --test raster overlays_fit_a_portrait_phone`).
+- **Phones play:** a tap on the game leaves attract for the title, "Tap to start" (no hint bars
+  after a tap), a tap opens the menu; taps count as activity. The ☰ button keeps its menu.
+- **The app** (`pav_app/src/app/play.rs`): touches go to the touch layer in play (stick, look as
+  an impulse, buttons, the assist bit into the `InputFrame`) or are taps in menus. Fixed on the
+  way: a tap in play was also a mouse click, which pressed Attack.
+- **Assists** (Black Tap, `b::TOUCH`, bit 21: held only while the player plays by touch, so
+  replays keep them and pads never see them): the light attack swings by itself at a foe that
+  is fighting the player within 2.6 m (never an assassination, never an unaware guard); Fire
+  at the helm turns the guns on the nearest enemy ship or battery within 160 m, wherever the
+  camera looks; the pistol's lock widens from 25° to 40°. Two tutorial prompts say the touch
+  gesture. `cargo test -p blacktap --test touch` (3 tests, each against the same moment
+  without the bit).
+- **Sessions on** (`"session": 1`): 52in1's harness (`node scripts/hub-check.mjs` in a 52in1
+  checkout) passes parallel and moments at 1 and 2 players and with the host leaving. Chrome 158
+  keeps a WebGPU device alive with its compositor on lavapipe's Vulkan (`--use-vulkan=native
+  --use-angle=vulkan --disable-vulkan-surface`, `VK_ICD_FILENAMES=…/lvp_icd.json`); the old
+  flags put it on SwiftShader, where the device died (2026-11-28). The harness's "on its own: it
+  draws its screen" can't pass here: screenshots show a blank page with these flags, even for a
+  20-line WebGPU page, and a software frame outlasts its 30 s.
+- **Catalogue:** the `touch` tag (it plays by touch alone) replaces `vehicles` (five at most),
+  and `touch` joins the controls.
+- **Tools:** `pav front screen=hud touch=true width=540 height=960` draws the controls over the
+  HUD and returns their layout.
+
+**Verified**
+- `scripts/check.sh --full`: all green, 800 tests (each Round x 5 seeds, the Tab x 3, every
+  moment x 5, 30 min of attract): pad and keyboard play is what it was.
+- `node scripts/browser_check.mjs dist/…html out/browser`: 13 of 13 (desktop; a landscape phone:
+  attract, ☰; a portrait phone: attract → a tap → the title → a tap → the menu; no console
+  errors). Touch play itself is checked natively, not on a real phone.
+- Captures (`pav front screen=hud touch=true`, 540x960 and 960x540) at sea and on foot, of the
+  title, pause and settings in portrait, and of the tiles and results overlays: looked at.
+
+**Decisions**
+- Touch's buttons are the game's data (`[touch]`), not code: another game on the kit names its
+  own. Prompts stay the game's (no touch-only prompts), drawn as pop-ups.
+- Assists only where they are simple and the rules are already there (the attack's target, the
+  guns' bearing, the pistol's cone); no auto-counter, no auto-parkour.
+- Auto-run is the stick's rim on foot only: at the helm the stick sets the sails.
+- In landscape the optional objectives stay on the pause menu's objectives screen under touch
+  play (the buttons need the right side's height).
+
+---
+
 ## 2026-11-29 — Stages 2–4 in `main` (squashed); Black Tap on the 52in1 wall (Stage 5)
 
 **Done**

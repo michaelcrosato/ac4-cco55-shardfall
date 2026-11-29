@@ -10,10 +10,13 @@
 //! let (theme, bindings, settings) = (Theme::default(), Bindings::default(), Settings::default());
 //! let ui = pav_front::sample_ui_model();
 //! let (w, h) = (3840u32, 2160u32);
-//! let ppp = h as f32 / 1080.0;
+//! let ppp = pav_front::pixels_per_point(w as f32, h as f32);
 //! let rgba = pav_front::raster::render([w, h], ppp, |ctx| pav_front::theme::install(ctx, &theme), |ctx| {
-//!     let proj = pav_front::sample_projector(egui::vec2(w as f32 / ppp, 1080.0));
-//!     let env = HudEnv { theme: &theme, bindings: &bindings, family: GlyphFamily::Xbox, settings: &settings, proj, time: 0.0 };
+//!     let proj = pav_front::sample_projector(egui::vec2(w as f32 / ppp, h as f32 / ppp));
+//!     let env = HudEnv {
+//!         theme: &theme, bindings: &bindings, family: GlyphFamily::Xbox, settings: &settings, proj, time: 0.0,
+//!         touch: None,
+//!     };
 //!     pav_front::hud::draw(ctx, &ui, &env);
 //! });
 //! std::fs::write("hud.png", pav_front::raster::encode_png(w, h, &rgba)).unwrap();

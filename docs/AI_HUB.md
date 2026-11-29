@@ -412,15 +412,21 @@ The bot's times are from twelve seeds. Left alone, each moment runs out and is f
 batteries were left out: on 2 seeds in 12 the bot's first pass leaves the West Battery standing
 and it needs 73-84 s.
 
-### The flag, and turning sessions on
-`games/blacktap/web/hub.json` says `"session": 0`, so the page Black Tap hands to 52in1 carries
-the catalogue's tags alone: the hub's harness needs a working WebGPU browser, and this
-container's Chrome 158 destroys the device under SwiftShader (docs/BUILD_LOG.md, 2026-11-28).
-`--sessions` builds the session page from the same file: `hub:session 1`, `hub:multiplayer`
-`parallel 1-4, moments 1-4`, the session tags, one `hub:moment` per moment and the session client
-as the first script. The hub's checker passes both with 0 failures and 0 warnings.
+### Sessions are on
+`games/blacktap/web/hub.json` says `"session": 1` (2026-11-29), so the page carries
+`hub:session 1`, `hub:multiplayer` `parallel 1-4, moments 1-4`, the session tags, one
+`hub:moment` per moment and the session client as the first script. 52in1's own harness
+(`node scripts/hub-check.mjs games/<page>.html` in a 52in1 checkout) passed every session case
+here: parallel and moments at 1 and 2 players and with the host leaving. Chrome 158 keeps a
+WebGPU device alive when its compositor runs on lavapipe's Vulkan rather than SwiftShader:
+`--browser-args "--enable-unsafe-webgpu --enable-features=Vulkan --use-vulkan=native
+--use-angle=vulkan --disable-vulkan-surface --ignore-gpu-blocklist"` with
+`VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json` (the flags `scripts/browser_check.mjs`
+uses). The one check that cannot pass here is "on its own: it draws its screen": with those flags
+a screenshot shows a blank page, even for a 20-line WebGPU page, and a software frame takes longer
+than its 30 s. The page must sit inside the 52in1 checkout (the harness serves only that).
 
-On a machine with a GPU and Chrome or Edge (WebGPU on):
+To check again on a machine with a GPU and Chrome or Edge (WebGPU on):
 
 ```bash
 scripts/hub-package.sh --game blacktap --model "Claude Opus 5.5" --effort xhigh --sessions
@@ -439,5 +445,5 @@ open `harness.html?game=game.html&players=2&auto=1&mode=parallel` (or `&mode=mom
 `&moment=gunboat,chapel,dive` to pick them). In a 52in1 checkout, `node scripts/hub-check.mjs`
 on the page runs the hub's own test the same way.
 
-When every case passes: set `"session": 1` in `games/blacktap/web/hub.json`, rebuild the package
-without `--sessions` (it now writes the session page) and log the run in docs/BUILD_LOG.md.
+`--sessions` still forces the session page from a hub file that says `"session": 0` (a game
+whose sessions are not yet checked).

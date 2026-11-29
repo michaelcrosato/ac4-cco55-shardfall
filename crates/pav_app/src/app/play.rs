@@ -94,6 +94,12 @@ pub(crate) struct PlayApp {
     session: bool,
     /// What the platform allows (a front end made afresh when a session never comes).
     platform: Platform,
+    /// Touch play (`pav_front::touch`): the game's `[touch]` layout, and this frame's touches
+    /// as they came (finger, phase, pixels, seconds), handled in `frame_play`.
+    touch: Option<pav_front::touch::Touch>,
+    touch_events: Vec<(u64, pav_front::touch::Phase, Vec2, f32)>,
+    /// Touch play's controls showed last frame (the HUD kept above them).
+    touch_shown: bool,
 }
 
 /// `MobileMenu` → `mobile_menu`.
@@ -288,6 +294,7 @@ impl PlayApp {
         publish_store(stored.is_some(), progress.is_some());
         let mobile = crate::platform::touch_screen();
         let platform = Platform { mobile, kiosk, can_quit: cfg!(not(target_arch = "wasm32")) };
+        let bindings_touch = pav_front::touch::Touch::from_bindings(&bindings);
         let mut fe = FrontEnd::new(info.clone(), settings, platform, progress.is_some());
         if session {
             // Straight to the play screen: no title, and no first scene of its own to load.
@@ -342,6 +349,9 @@ impl PlayApp {
             rumble: Default::default(),
             session,
             platform,
+            touch: bindings_touch,
+            touch_events: Vec::new(),
+            touch_shown: false,
         })
     }
 
@@ -463,14 +473,26 @@ impl App {
             WindowEvent::Touch(t) => {
                 p.touch_any = true;
                 p.dev = Dev::Touch;
-                // A tap is a click where the finger lands (the ☰ button, menus).
                 let at = Vec2::new(t.location.x as f32, t.location.y as f32);
-                p.cursor = at;
-                p.any_anchor = Some(at);
-                if t.phase == winit::event::TouchPhase::Started {
-                    p.mouse_taps.push(0);
-                    p.touch_tapped = true;
-                    log::debug!("touch at {:.0},{:.0}", at.x, at.y);
+                use pav_front::touch::Phase;
+                let phase = match t.phase {
+                    winit::event::TouchPhase::Started => Phase::Start,
+                    winit::event::TouchPhase::Moved => Phase::Move,
+                    winit::event::TouchPhase::Ended => Phase::End,
+                    winit::event::TouchPhase::Cancelled => Phase::Cancel,
+                };
+                p.touch_events.push((t.id, phase, at, self.started.elapsed().as_secs_f32()));
+                // Outside play a tap is a click where the finger lands (the ☰ button, menus); in
+                // play the touch controls take it (a click there would be the mouse's attack).
+                let playing = p.fe.game_input() && p.touch.is_some();
+                if !playing {
+                    p.cursor = at;
+                    p.any_anchor = Some(at);
+                    if phase == Phase::Start {
+                        p.mouse_taps.push(0);
+                        p.touch_tapped = true;
+                        log::debug!("touch at {:.0},{:.0}", at.x, at.y);
+                    }
                 }
                 #[cfg(target_arch = "wasm32")]
                 {
@@ -761,7 +783,8 @@ impl App {
             || pad.any
             || (p.touch_any && !p.mobile);
         ui.touch = p.dev == Dev::Touch;
-        let ppp = self.gfx.as_ref().map(|g| g.size().1 as f32 / 1080.0).unwrap_or(1.0).max(0.1);
+        let ppp =
+            self.gfx.as_ref().map(|g| pav_front::pixels_per_point(g.size().0 as f32, g.size().1 as f32)).unwrap_or(1.0).max(0.1);
         ui.pointer = Some(egui::pos2(p.cursor.x / ppp, p.cursor.y / ppp));
         ui.pointer_moved = p.mouse_delta.length() > 0.5;
         ui.click = p.mouse_taps.contains(&0);
@@ -776,6 +799,43 @@ impl App {
             _ => GlyphFamily::Keyboard,
         };
         ui.audio_locked = p.audio_locked && self.audio.is_some();
+
+        // ---- touch play: this frame's touches, against what the HUD showed last frame
+        let touch_play = p.dev == Dev::Touch && p.fe.game_input() && session_input && p.touch.is_some();
+        let mut touch_out = pav_front::touch::TouchOut::default();
+        let (mut touch_stick, mut touch_look) = (Vec2::ZERO, Vec2::ZERO);
+        if let Some(t) = p.touch.as_mut() {
+            let (w, h) = self.gfx.as_ref().map(|g| g.size()).unwrap_or((1920, 1080));
+            let scr = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32 / ppp, h as f32 / ppp));
+            let (_, curr, _, _) = self.host.as_ref().unwrap().frames();
+            let ctx = match curr.play.as_deref() {
+                Some(f) if touch_play => {
+                    let targets = pav_front::hud::touch_targets(&self.egui_ctx);
+                    pav_front::touch::TouchContext::from_ui(&f.ui, targets.choices, targets.dismiss)
+                }
+                // Menus: no controls; a flick is Back.
+                _ => pav_front::touch::TouchContext { full: true, ..Default::default() },
+            };
+            t.set_context(scr, ctx);
+            for (id, phase, at, time) in p.touch_events.drain(..) {
+                t.event(id, phase, egui::pos2(at.x / ppp, at.y / ppp), time);
+            }
+            touch_out = t.take(dt);
+            touch_stick = Vec2::new(touch_out.stick.x, touch_out.stick.y);
+            touch_look = Vec2::new(touch_out.look.x, touch_out.look.y);
+            if touch_play {
+                if touch_out.pause {
+                    ui.nav.push(Nav::Start);
+                }
+                for sw in &touch_out.swipes {
+                    t.dismissed_at(sw.from);
+                }
+            } else if !touch_out.swipes.is_empty() && !p.fe.mode().is_attract() && p.dev == Dev::Touch {
+                ui.nav.push(Nav::Back);
+            }
+        } else {
+            p.touch_events.clear();
+        }
 
         // ---- the front end decides
         let host = self.host.as_ref().unwrap();
@@ -796,7 +856,13 @@ impl App {
         if game_input {
             let k = |c: KeyCode| p.keys.contains(&c) as i32 as f32;
             let kb = Vec2::new(k(KeyCode::KeyD) - k(KeyCode::KeyA), k(KeyCode::KeyW) - k(KeyCode::KeyS));
-            let axis = if kb != Vec2::ZERO { kb.normalize() } else { pad.left };
+            let axis = if kb != Vec2::ZERO {
+                kb.normalize()
+            } else if touch_play && touch_stick != Vec2::ZERO {
+                touch_stick
+            } else {
+                pad.left
+            };
             frame.move_dir = match &p.last_hint {
                 Some(h) => h.relative_move(axis),
                 None => Vec2::new(axis.x, -axis.y),
@@ -818,7 +884,26 @@ impl App {
                     held |= bit;
                 }
             }
+            // Touch play: its buttons, and the game's assist bit while the player plays by touch
+            // (never set by a pad, keyboard or mouse).
+            if touch_play {
+                for a in &touch_out.held {
+                    if let Some(bit) = p.bindings.bit(a) {
+                        held |= 1 << bit.min(31);
+                    }
+                }
+                if let Some(bit) = p.touch.as_ref().and_then(|t| t.config().assist_bit) {
+                    held |= 1 << bit.min(31);
+                }
+            }
             let mut pressed = held & !p.prev_held;
+            if touch_play {
+                for a in &touch_out.pressed {
+                    if let Some(bit) = p.bindings.bit(a) {
+                        pressed |= 1 << bit.min(31);
+                    }
+                }
+            }
             for a in &p.bindings.actions {
                 let bit = 1u32 << a.bit.min(31);
                 if a.keys.iter().filter_map(|n| key_from_name(n).or_else(|| extra_key(n))).any(|c| p.key_taps.contains(&c))
@@ -834,6 +919,10 @@ impl App {
             let impulse = p.mouse_raw * 0.15 * sens * inv * Vec2::new(1.0, -1.0);
             if p.grabbed && impulse != Vec2::ZERO {
                 *host.shared.look_impulse.lock().unwrap() += impulse;
+            }
+            // A drag on the touch screen looks the same way (an impulse too).
+            if touch_play && touch_look != Vec2::ZERO {
+                *host.shared.look_impulse.lock().unwrap() += touch_look * sens * inv;
             }
         } else {
             p.prev_held = 0;
@@ -973,6 +1062,8 @@ impl App {
             size: egui::vec2(w as f32 / ppp, h as f32 / ppp),
         };
         let settings = p.fe.settings().clone();
+        let touch_insets = if touch_play { p.touch.as_ref().and_then(|t| t.insets()) } else { None };
+        p.touch_shown = touch_insets.is_some();
         let env = pav_front::hud::HudEnv {
             theme: &p.theme,
             bindings: &p.bindings,
@@ -980,8 +1071,19 @@ impl App {
             settings: &settings,
             proj,
             time: self.started.elapsed().as_secs_f32(),
+            touch: touch_insets,
         };
-        let play_frame: Option<&PlayFrame> = curr.play.as_deref();
+        // What the player flicked away stays away while it shows.
+        let flicked;
+        let play_frame: Option<&PlayFrame> = match (curr.play.as_deref(), p.touch.as_ref()) {
+            (Some(f), Some(t)) if touch_play && !t.dismissed().is_empty() => {
+                flicked = PlayFrame { ui: pav_front::hud::without_dismissed(&f.ui, t.dismissed()), ..f.clone() };
+                Some(&flicked)
+            }
+            (f, _) => f,
+        };
+        let touch_draw = if touch_play { p.touch.as_ref() } else { None };
+        let clock = self.started.elapsed().as_secs_f32();
         let fe = &mut p.fe;
         let theme = p.theme.clone();
         if !p.theme_installed {
@@ -991,6 +1093,9 @@ impl App {
         }
         let out = self.egui_ctx.run_ui(raw, |ui| {
             fe.draw(ui.ctx(), play_frame, &env);
+            if let Some(t) = touch_draw {
+                t.draw(&pav_front::hud::painter(ui.ctx()), &theme, clock);
+            }
             if let Some(n) = countdown {
                 session_countdown(ui.ctx(), n, &theme);
             }

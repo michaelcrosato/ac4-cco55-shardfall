@@ -14,8 +14,9 @@
 //!   never acts twice).
 //! - Idle 10 s on Title/Menu/Chapters/Settings/Credits (or a menu's Confirm) → a 0.5 s fade
 //!   → Attract. Never from play or the pause menu (except kiosk: 60 s anywhere).
-//! - Attract: any input → Title on the same update (consumed). Mobile: touch never exits;
-//!   a keyboard or pad does (and the device then behaves as desktop).
+//! - Attract: any input → Title on the same update (consumed). Mobile: a tap on the game does
+//!   too (the ☰ button opens the phone menu instead); a keyboard or pad makes the device
+//!   behave as desktop.
 
 mod draw;
 
@@ -117,7 +118,8 @@ impl Mode {
 /// What the platform allows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Platform {
-    /// A phone or tablet: boots into attract mode and stays there (☰ overlay only).
+    /// A phone or tablet: boots into attract mode; a tap on the game goes to the title and
+    /// touch play (the ☰ button opens the phone's small menu).
     pub mobile: bool,
     /// A store display: starts in attract mode and returns there after 60 s idle anywhere.
     pub kiosk: bool,
@@ -397,6 +399,8 @@ pub struct FrontEnd {
     pub(crate) about_layout: Option<Vec<Vec<usize>>>,
     /// Drawing a screen under a dialog: no hint bar.
     pub(crate) suppress_hints: bool,
+    /// The last input was a finger: no button hints, and the title says "Tap to start".
+    pub(crate) touched: bool,
 }
 
 impl FrontEnd {
@@ -441,6 +445,7 @@ impl FrontEnd {
             credit_layout: None,
             about_layout: None,
             suppress_hints: false,
+            touched: platform.mobile,
             layout_actions: crate::bindings::Bindings::from_toml(&info_bindings).map(|b| b.actions.len()).unwrap_or(0),
         }
     }
@@ -603,6 +608,9 @@ impl FrontEnd {
         self.title_fade = (self.title_fade - dt).max(0.0);
         if input.any && !input.touch {
             self.device = Some(input.device);
+            self.touched = false;
+        } else if input.touch && (input.click || input.any) {
+            self.touched = true;
         }
         self.audio_locked = input.audio_locked;
         if self.mode == Mode::Boot {
@@ -623,32 +631,28 @@ impl FrontEnd {
 
         // ---- attract family
         if self.mode.is_attract() {
-            if input.any {
-                let mobile_touch = self.mobile && input.touch;
-                if !mobile_touch {
-                    // Any input (a keyboard or pad on a phone, too) → the title, now.
-                    self.mobile = false;
-                    self.mode = Mode::Title;
-                    self.title_fade = TITLE_FADE;
-                    self.idle = 0.0;
-                    self.kiosk_idle = 0.0;
-                    self.attract.card = None;
-                    out.push(self.title_scene());
-                    if input.audio_locked {
-                        out.push(Command::UnlockAudio);
-                    }
-                    return out;
-                }
+            let mobile_touch = self.mobile && input.touch;
+            if input.any && !mobile_touch {
+                // Any input (a keyboard or pad on a phone, too) → the title, now; the phone's
+                // front end then behaves as a desktop's.
+                self.mobile = false;
+                self.leave_attract(input, &mut out);
+                return out;
             }
-            // A phone's taps aren't "any input" (they don't leave attract): the ☰ button and its
-            // overlay take them here.
+            // A phone's taps: the ☰ button and its overlay take theirs; a tap on the game itself
+            // goes to the title, where touch play starts.
+            let before = self.mode;
             self.mobile_tap(input, &mut out);
+            if mobile_touch && input.click && before == self.mode && matches!(self.mode, Mode::Attract | Mode::AttractCard) {
+                self.leave_attract(input, &mut out);
+                return out;
+            }
             self.advance_attract(dt, frame, &mut out);
             return out;
         }
 
-        // ---- idle timers
-        if input.any {
+        // ---- idle timers (a phone's taps count)
+        if input.any || (input.touch && input.click) {
             self.idle = 0.0;
             self.kiosk_idle = 0.0;
             self.fade_out = None;
@@ -715,9 +719,9 @@ impl FrontEnd {
             return out;
         }
 
-        // ---- title: any input opens the menu (consumed)
+        // ---- title: any input (a phone's tap too) opens the menu (consumed)
         if self.mode == Mode::Title {
-            if input.any {
+            if input.any || (input.touch && input.click) {
                 self.mode = Mode::Menu;
                 self.menu_focus = 0;
                 self.focus_age = 0.0;
@@ -865,6 +869,19 @@ impl FrontEnd {
     }
 
     /// Taps on a phone: the ☰ button and the overlay.
+    /// Attract → the title, now.
+    fn leave_attract(&mut self, input: &UiInput, out: &mut Vec<Command>) {
+        self.mode = Mode::Title;
+        self.title_fade = TITLE_FADE;
+        self.idle = 0.0;
+        self.kiosk_idle = 0.0;
+        self.attract.card = None;
+        out.push(self.title_scene());
+        if input.audio_locked {
+            out.push(Command::UnlockAudio);
+        }
+    }
+
     fn mobile_tap(&mut self, input: &UiInput, out: &mut Vec<Command>) {
         if !input.click {
             return;

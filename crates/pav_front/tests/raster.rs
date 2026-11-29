@@ -73,6 +73,7 @@ fn render_mode(fe: &mut FrontEnd, size: [u32; 2], frame: Option<&PlayFrame>, fam
                 settings: &settings,
                 proj: pav_front::sample_projector(pts),
                 time: 1.3,
+                touch: None,
             };
             fe.draw(ctx, frame, &env);
         },
@@ -313,4 +314,49 @@ fn parchment_and_glows_have_no_seams() {
     );
     let inner = panel.shrink2(egui::vec2(100.0, 90.0));
     assert_eq!(seams(&rgba, 1920, inner), 0);
+}
+
+/// A portrait phone (1080 × 1920 points, the shorter side 1080): the game's choices (tiles, the
+/// results' buttons) fit on screen with touch play's controls, and the HUD says where they are.
+#[test]
+fn overlays_fit_a_portrait_phone() {
+    let size = [540u32, 960];
+    let theme = common::theme();
+    let bindings = common::bindings();
+    let settings = Settings::default();
+    let ppp = pav_front::pixels_per_point(size[0] as f32, size[1] as f32);
+    let pts = egui::vec2(size[0] as f32 / ppp, size[1] as f32 / ppp);
+    assert!((pts.x - 1080.0).abs() < 0.5, "the shorter side is 1080 points: {pts:?}");
+    for (name, overlay) in pav_front::sample_overlays() {
+        if !matches!(overlay, pav_core::play::Overlay::Tiles { .. } | pav_core::play::Overlay::Results(_)) {
+            continue;
+        }
+        let mut ui = pav_front::sample_ui_model();
+        ui.overlay = Some(overlay);
+        let mut choices = Vec::new();
+        let layer = raster::render(
+            size,
+            ppp,
+            |ctx| pav_front::theme::install(ctx, &theme),
+            |ctx| {
+                let env = HudEnv {
+                    theme: &theme,
+                    bindings: &bindings,
+                    family: GlyphFamily::PlayStation,
+                    settings: &settings,
+                    proj: pav_front::sample_projector(pts),
+                    time: 1.3,
+                    touch: Some(pav_front::hud::TouchInsets { bottom: pts.y, row_left: pts.x, row_bottom: 0.0 }),
+                };
+                pav_front::hud::draw(ctx, &ui, &env);
+                choices = pav_front::hud::touch_targets(ctx).choices;
+            },
+        );
+        save(&format!("portrait_{name}"), size, &layer, true);
+        assert!(!choices.is_empty(), "{name}: the HUD records its choices for touch");
+        let scr = egui::Rect::from_min_size(egui::Pos2::ZERO, pts);
+        for r in &choices {
+            assert!(scr.contains_rect(*r), "{name}: {r:?} leaves the {pts:?} screen");
+        }
+    }
 }

@@ -64,6 +64,8 @@ fn nav_of(name: &str) -> Result<Nav> {
 struct UiKit {
     theme: Theme,
     bindings: Bindings,
+    /// Where touch play's controls are (the HUD keeps clear), when they are drawn.
+    touch: Option<pav_front::hud::TouchInsets>,
 }
 
 impl UiKit {
@@ -71,6 +73,7 @@ impl UiKit {
         Ok(Self {
             theme: Theme::from_toml(&info.theme).context("ui theme")?,
             bindings: Bindings::from_toml(&info.bindings).context("bindings")?,
+            touch: None,
         })
     }
 
@@ -83,7 +86,7 @@ impl UiKit {
         settings: &Settings,
         mut draw: impl FnMut(&egui::Context, &HudEnv),
     ) -> Vec<u8> {
-        let ppp = size[1] as f32 / 1080.0;
+        let ppp = pav_front::pixels_per_point(size[0] as f32, size[1] as f32);
         let pts = egui::vec2(size[0] as f32 / ppp, size[1] as f32 / ppp);
         let proj = match view_proj {
             Some(vp) => Projector::new(vp, pts),
@@ -96,7 +99,7 @@ impl UiKit {
             ppp,
             |ctx| pav_front::theme::install(ctx, theme),
             |ctx| {
-                let env = HudEnv { theme, bindings: &self.bindings, family, settings, proj, time: 1.0 };
+                let env = HudEnv { theme, bindings: &self.bindings, family, settings, proj, time: 1.0, touch: self.touch };
                 draw(ctx, &env);
             },
         )
@@ -179,7 +182,8 @@ pub fn t_ui(s: &mut Session, a: &Args) -> Result<Output> {
     let [w, h] = size(a, 1920, 1080)?;
     let fam = family(a)?;
     let info = front_end(s, a)?;
-    let kit = UiKit::new(&info)?;
+    let mut kit = UiKit::new(&info)?;
+    let touch = get_bool(a, "touch", false)?;
     let sample = get_bool(a, "sample", s.sim.play().is_none())?;
     let backdrop = get_bool(a, "backdrop", s.sim.play().is_some())?;
     let t = Instant::now();
@@ -196,7 +200,32 @@ pub fn t_ui(s: &mut Session, a: &Args) -> Result<Output> {
     };
     let settings = Settings::default();
     let mut reply = json!({ "screen": screen, "lang": pav_core::lines::language() });
-    let layer = if screen == "hud" {
+    let layer = if screen == "hud" && touch {
+        // Phones: the touch controls over the HUD, which keeps above them.
+        let mut t = pav_front::touch::Touch::from_bindings(&kit.bindings).context("this game's bindings have no [touch]")?;
+        let ppp = pav_front::pixels_per_point(w as f32, h as f32);
+        let scr = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32 / ppp, h as f32 / ppp));
+        t.set_context(scr, pav_front::touch::TouchContext::from_ui(&frame.ui, Vec::new(), Vec::new()));
+        kit.touch = t.insets();
+        let theme = kit.theme.clone();
+        let layer = kit.render([w, h], vp, fam, &settings, |ctx, env| {
+            pav_front::hud::draw(ctx, &frame.ui, env);
+            let targets = pav_front::hud::touch_targets(ctx);
+            reply_targets(&targets);
+            t.set_context(scr, pav_front::touch::TouchContext::from_ui(&frame.ui, targets.choices, targets.dismiss));
+            t.draw(&pav_front::hud::painter(ctx), &theme, 1.0);
+        });
+        if let Some(l) = t.layout() {
+            reply["touch"] = json!({
+                "portrait": l.portrait,
+                "unit": l.unit,
+                "band_top": l.band_top,
+                "controls": l.controls.iter().map(|(r, c, _)| json!({"control": format!("{c:?}"), "rect": [r.min.x, r.min.y, r.max.x, r.max.y]})).collect::<Vec<_>>(),
+                "buttons": t.mains().iter().map(|b| b.word()).collect::<Vec<_>>(),
+            });
+        }
+        layer
+    } else if screen == "hud" {
         kit.render([w, h], vp, fam, &settings, |ctx, env| pav_front::hud::draw(ctx, &frame.ui, env))
     } else {
         let mode = mode_of(&screen)?;
@@ -241,6 +270,11 @@ pub fn t_ui(s: &mut Session, a: &Args) -> Result<Output> {
     reply["height"] = json!(h);
     reply["render_ms"] = json!(t.elapsed().as_millis());
     Ok(Output::Image { png, path: Some(path), meta: reply })
+}
+
+/// Logs what the touch controls can tap or flick (for `front touch=true`).
+fn reply_targets(t: &pav_front::hud::TouchTargets) {
+    log::debug!("touch targets: {} choices, {} to flick away", t.choices.len(), t.dismiss.len());
 }
 
 /// One attract segment as the `attract` tool saw it.

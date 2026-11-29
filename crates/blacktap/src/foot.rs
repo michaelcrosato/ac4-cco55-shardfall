@@ -532,8 +532,10 @@ pub fn pre(
         }
         events.push(SimEvent::cue("land_roll", feet));
     }
-    // Attack (□): an assassination if one is possible, else the light chain.
-    if input.just(b::ATTACK) && g.land.hero.attack.is_none() {
+    // Attack (□): an assassination if one is possible, else the light chain. Touch assist: the
+    // light chain swings by itself at a foe fighting the player within reach.
+    let auto = input.down(b::TOUCH) && in_fight && auto_attack(g, sim, feet);
+    if (input.just(b::ATTACK) || auto) && g.land.hero.attack.is_none() {
         let target = best_target(g, sim, feet);
         if let Some((tid, tfeet, kind)) = target {
             match kind {
@@ -589,6 +591,20 @@ pub fn pre(
     // ---- fighters
     out.extend(fighters(g, sim, dt, events));
     out
+}
+
+/// Touch play's assist: a basic attack is due at a foe that is fighting the player and within
+/// reach (never an assassination, never a guard that hasn't seen the player).
+fn auto_attack(g: &BlackTap, sim: &Sim, feet: Vec3) -> bool {
+    if g.land.hero.attack.is_some() || g.land.hero.since_attack < 0.55 {
+        return false;
+    }
+    let Some((id, tf, None)) = best_target(g, sim, feet) else { return false };
+    let fighting = match g.stealth.npcs.get(&id) {
+        Some(n) => n.mind.aware() && n.blind <= 0.0 && n.sleep <= 0.0,
+        None => g.land.fighters.get(&id).is_some_and(|f| f.target.is_some()),
+    };
+    fighting && flat(tf - feet).length() < 2.6
 }
 
 /// The fighter to strike: an assassination target first, else the nearest enemy in front.

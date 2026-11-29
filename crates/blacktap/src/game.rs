@@ -54,6 +54,9 @@ pub mod b {
     pub const PREV: u32 = 1 << 18;
     pub const NEXT: u32 = 1 << 19;
     pub const MAP: u32 = 1 << 20;
+    /// Held while the player plays by touch (bindings.toml `[touch] assist_bit`; no device binds
+    /// it): the assists for touch read it, so pad and keyboard play never changes.
+    pub const TOUCH: u32 = 1 << 21;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,6 +189,10 @@ pub struct BlackTap {
     /// Onboarding: actions taught so far and the one on screen.
     pub taught: BTreeSet<String>,
     pub teaching: Option<String>,
+    /// The player plays by touch (the last tick's `b::TOUCH`): onboarding words that name a pad
+    /// gesture say the touch one.
+    #[serde(default)]
+    pub touch: bool,
     pub options: Options,
     pub gull: bool,
     /// Feel: shake strength and rumble cues to send.
@@ -327,6 +334,7 @@ pub fn build(sim: &mut Sim, rest: Option<&str>) -> Result<()> {
         stats: Stats::default(),
         taught: BTreeSet::new(),
         teaching: None,
+        touch: false,
         options: Options::default(),
         gull: false,
         shake: 0.0,
@@ -613,9 +621,17 @@ impl BlackTap {
         self.stick_prev = axis.y;
         let interact = input.down(b::INTERACT);
         self.hold = if interact { self.hold + dt } else { 0.0 };
+        // Touch assist: Fire turns the guns on the nearest enemy in range, wherever the camera
+        // looks (the weapon follows the bearing: bow, a broadside or the stern).
+        let mut look_yaw = self.cam.yaw;
+        if input.down(b::TOUCH) && input.just(b::FIRE) {
+            if let Some(yaw) = self.sea.nearest_enemy_bearing(160.0) {
+                look_yaw = yaw;
+            }
+        }
         crate::sea::HelmInput {
             helm: pav_kit::naval::Helm { sail, rudder: axis.x, boost: input.just(b::SPRINT), anchor: false },
-            look_yaw: self.cam.yaw,
+            look_yaw,
             aiming: input.down(b::AIM) || input.triggers[0] > 0.3,
             fire: input.just(b::FIRE),
             swivel: input.just(b::ATTACK),
@@ -663,6 +679,7 @@ impl Game for BlackTap {
         let ocean = self.ocean();
         sim.state.ocean = Some(ocean);
         let playing = self.outcome == Outcome::Playing && self.spilled.is_none() && self.mode != Mode::Title;
+        self.touch = input.down(b::TOUCH);
         // Gull Sight: held, or toggled (the controls setting).
         let gull_now = if self.options.gull_toggle { self.gull ^ input.just(b::GULL) } else { input.down(b::GULL) };
         if playing && gull_now != self.gull {

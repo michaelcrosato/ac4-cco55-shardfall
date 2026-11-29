@@ -9,21 +9,21 @@ PR #8 held Stages 2, 3 and 4. On the owner's word it was squash-merged as `3f82c
 has shardfall `d199a74`'s files but not its history; the next engine sync grafts first
 (`ENGINE_UPSTREAM.md`).
 
-## 2. Decide on sessions (optional, needs a GPU machine)
-The page says `hub:session 0` (catalogue only: the wall lists it and plays it alone) because
-this container has no browser that can draw WebGPU, so the hub's harness couldn't be run. The
-session layer is built and tested natively. To turn sessions on, on a Windows or Linux machine
-with a GPU and Chrome or Edge:
+## 2. Sessions (on since 2026-11-29)
+The page says `hub:session 1`: 52in1's harness passed every session case in this container
+(docs/AI_HUB.md, "Sessions are on"). To check again on a Windows or Linux machine with a GPU and
+Chrome or Edge:
 1. `scripts/hub-package.sh --game blacktap --model "Claude Opus 5.5" --effort xhigh --sessions`
 2. Once: `pip install playwright && python3 -m playwright install chromium`
 3. `python3 -P scripts/hub_check.py target/hub/package/games/assassins-keg-black-tap.html --gpu`
    (parallel and moments, 1 and 2 players, a poor network; `--channel chrome` or `msedge` to use
    the installed browser). Optionally `node scripts/hub-check.mjs` in a 52in1 checkout.
-4. If every case passes: set `"session": 1` in `games/blacktap/web/hub.json`, commit, and log the
-   run in `docs/BUILD_LOG.md`. If one fails, leave it at 0 and file what failed.
+4. If a case fails, set `"session": 0` in `games/blacktap/web/hub.json` until it is fixed, and
+   file what failed.
 
-Sections 3 and 4 were done on 2026-11-29, on the owner's word (52in1 `287436e4`, BUILD_LOG).
-They stay as the steps for a later build (`--build v2`).
+Sections 3 and 4 were done on 2026-11-29, on the owner's word (52in1 `287436e4`), and again for
+build 2 (touch play, sessions on; BUILD_LOG). They stay as the steps for a later build
+(`--build v3`).
 
 ## 3. Make the package
 On the machine that has the 52in1 checkout (the covers are images and are never committed):

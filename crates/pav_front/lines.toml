@@ -6,6 +6,8 @@
 #   translations are filed under it.
 # - Whole sentences with {blanks}; {count} picks a plural form.
 # - [notes]: where a line shows. [max]: the width of a tight label, in characters.
+"front.touch.skip" = "Phones: the button held to skip a cutscene."
+"front.touch.close" = "Phones: the button that closes the map."
 # - `crates/pav_front/tests/lines.rs` checks that every line here is used and every id the code
 #   uses is here.
 
@@ -17,6 +19,7 @@ names = ["PlayStation", "Xbox"]
 
 "front.title.press_key" = "Press any key to start"
 "front.title.press_button" = "Press {button} to start"
+"front.title.tap" = "Tap to start"
 "front.title.enable_sound" = "Press any key or click to enable sound"
 
 "front.menu.continue" = "Continue"
@@ -210,6 +213,8 @@ names = ["PlayStation", "Xbox"]
 "front.mobile.next" = "Next {page}/{pages}"
 
 "front.hud.hold" = "Hold {action}"
+"front.touch.skip" = "Skip"
+"front.touch.close" = "Close"
 "front.hud.sail.furled" = "Furled"
 "front.hud.sail.half" = "Half Sail"
 "front.hud.sail.full" = "Full Sail"
@@ -264,6 +269,7 @@ names = ["PlayStation", "Xbox"]
 "front.boot.loading" = "The boot card while the game loads. {dots}: zero to three dots, animated."
 "front.title.press_key" = "The title screen, with a keyboard."
 "front.title.press_button" = "The title screen, with a controller. {button}: the confirm button (✕ or A), drawn as its symbol."
+"front.title.tap" = "The title screen on a phone or tablet: a tap anywhere starts."
 "front.title.enable_sound" = "The browser keeps the game silent until the player presses something."
 "front.menu.continue" = "Main menu: carry on from the saved game."
 "front.menu.replay" = "Main menu: play one of the Rounds (missions) again."
@@ -381,6 +387,7 @@ names = ["PlayStation", "Xbox"]
 
 [max]
 "front.title.press_key" = 40
+"front.title.tap" = 40
 "front.menu.continue" = 22
 "front.menu.new_game" = 22
 "front.menu.replay" = 22

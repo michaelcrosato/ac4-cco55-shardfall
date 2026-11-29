@@ -170,11 +170,13 @@ pub struct Bindings {
     pub actions: Vec<Action>,
     /// L2/R2 count as pressed past this (0..1).
     pub trigger_threshold: f32,
+    /// Touch play (`[touch]`): None for a game without it.
+    pub touch: Option<crate::touch::TouchConfig>,
 }
 
 impl Default for Bindings {
     fn default() -> Self {
-        Self { actions: Vec::new(), trigger_threshold: 0.5 }
+        Self { actions: Vec::new(), trigger_threshold: 0.5, touch: None }
     }
 }
 
@@ -185,6 +187,8 @@ struct File {
     trigger_threshold: Option<f32>,
     #[serde(default)]
     action: Vec<ActionFile>,
+    #[serde(default)]
+    touch: Option<crate::touch::TouchConfig>,
 }
 
 #[derive(Deserialize)]
@@ -207,8 +211,11 @@ impl Bindings {
     /// bits ≥ 32, a bit or name used twice.
     pub fn from_toml(text: &str) -> Result<Bindings> {
         let file: File = toml::from_str(text).context("bindings.toml")?;
-        let mut out =
-            Bindings { actions: Vec::new(), trigger_threshold: file.trigger_threshold.unwrap_or(0.5).clamp(0.05, 0.95) };
+        let mut out = Bindings {
+            actions: Vec::new(),
+            trigger_threshold: file.trigger_threshold.unwrap_or(0.5).clamp(0.05, 0.95),
+            touch: None,
+        };
         for a in file.action {
             if a.bit >= 32 {
                 bail!("bindings.toml: action `{}` has bit {} (must be 0..31)", a.name, a.bit);
@@ -234,6 +241,27 @@ impl Bindings {
             }
             let label = if a.label.is_empty() { a.name.clone() } else { a.label };
             out.actions.push(Action { name: a.name, bit: a.bit, label, pad, keys: a.keys, mouse: a.mouse });
+        }
+        if let Some(t) = file.touch {
+            // Every action the touch layout names is one of the game's, and the assist bit is free.
+            let named = t.set.iter().flat_map(|s| s.button.iter().chain(&s.minor).map(|b| b.action.as_str()));
+            let extra = [&t.run, &t.confirm, &t.skip, &t.map].into_iter().flatten().map(|s| s.as_str());
+            for name in named.chain(extra) {
+                if out.action(name).is_none() {
+                    bail!("bindings.toml: [touch] names `{name}`, which is no action");
+                }
+            }
+            for s in &t.set {
+                if !matches!(s.when.as_str(), "foot" | "ship") {
+                    bail!("bindings.toml: [touch] set `{}`: `when` is foot or ship", s.when);
+                }
+            }
+            if let Some(bit) = t.assist_bit {
+                if bit >= 32 || out.actions.iter().any(|a| a.bit == bit) {
+                    bail!("bindings.toml: [touch] assist_bit {bit} must be 0..31 and no action's");
+                }
+            }
+            out.touch = Some(t);
         }
         Ok(out)
     }

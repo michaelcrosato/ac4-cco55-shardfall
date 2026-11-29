@@ -713,8 +713,12 @@ printf 'load scene=blacktap/drydock\nteleport pos=[-12,2.1,-11]\nstep ticks=30\n
 `game.toml` (`content::GameInfo`: title, ids, the title/new-game/training scenes, chapters);
 `camera.toml` (`pav_kit::camera::CameraContexts`; `level_check` wants the game's 11 contexts);
 `ambience.toml` (`pav_audio::AmbienceBank`; `present.rs` `audio` sets the layers' levels);
-`bindings.toml` (`pav_front::Bindings`; never renumber a `bit`); `ui/theme.toml` (`pav_front::Theme`;
-unknown names are errors); `credits.toml`; `drydock_world.toml` (geometry, as tab1_world.toml).
+`bindings.toml` (`pav_front::Bindings`; never renumber a `bit`; its `[touch]` is the phone's layout:
+five main buttons and up to three small ones per context, `foot` or `ship`, each an action and one
+short word, translated as `touch.<word>`; check with `pav front screen=hud touch=true width=540
+height=960` and `width=960 height=540`, and `cargo test -p pav_front --lib touch`); `ui/theme.toml`
+(`pav_front::Theme`; unknown names are errors); `credits.toml`; `drydock_world.toml` (geometry, as
+tab1_world.toml).
 
 ## What no check catches
 
