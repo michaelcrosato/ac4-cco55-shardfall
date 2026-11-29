@@ -3,13 +3,43 @@
 This repository vendors the **Pavilion** engine from **shardfall**:
 
 - Source: https://github.com/michaelcrosato/shardfall
-- Commit: `0098196` ("Co-op plan on hold (#74)"), workspace version 0.1.0
-- What was copied: `git ls-files -- . ':!:pavilion-lite'` (the file set of
-  `scripts/package-agent.sh`), imported unchanged. The engine README moved to
-  `docs/ENGINE_README.md`. The import commit (`79061e4`) was squashed into PR #1 (`514fc6f`),
-  so it isn't in `main`'s history.
-- To compare with it: `git remote add up https://github.com/michaelcrosato/shardfall && git
-  fetch up`, then `git diff 0098196 HEAD -- crates/pav_* scripts web` (ignore `crates/blacktap`).
+- **Base: `d199a74`** (2026-11-19, #107), workspace version 0.1.0.
+  - It was merged on 2026-11-28 (`docs/UPDATE_PLAN.md`, Stage 2) with a merge commit, so it is
+    an ancestor of `main`.
+  - The next sync is `git fetch up && git merge up/main`.
+- First vendored at `0098196` ("Co-op plan on hold (#74)"):
+  - the file set was `git ls-files -- . ':!:pavilion-lite'`, imported unchanged;
+  - the engine README is `docs/ENGINE_README.md`;
+  - the import commit `79061e4` was squashed into PR #1 (`514fc6f`). That is why the sync
+    grafted `514fc6f` onto `0098196` for its merge (a local `git replace`, since removed).
+- To compare with upstream: `git remote add up https://github.com/michaelcrosato/shardfall &&
+  git fetch up`, then `git diff d199a74 HEAD -- crates/pav_* scripts web` (ignore
+  `crates/blacktap`).
+
+## The sync with `d199a74` (2026-11-28)
+
+Upstream's 34 PRs since `0098196` came in by merge.
+
+**Kept from our side, for games on the hook:**
+- A hub session runs Shardfall's round (`pav_app::round`, `pav_core::arpg`) only when the page
+  starts on Shardfall, never for a game on the hook (`App::new`, `hook_game`).
+- `capture` draws a hook game's HUD only with `ui=true`, through `pav_front`; Shardfall's scenes
+  draw their egui UI by default (`tools.rs`).
+- The start scene is the first game with a front end, else upstream's splash and plaza
+  (`settings.rs`).
+- A game's own camera keeps its view, with no height or front cut (`pav_view::build`).
+- `pack_single_html.py --icon` gives the page its own icon, else upstream's emblem.
+- `build-web.sh --no-lines` leaves out the line book and fonts.
+
+**Where upstream now overlaps our changes:**
+- Two crates for the controller-first UI: upstream's `pav_ui` (Shardfall's UI, glyphs, padnav,
+  headless) and our `pav_front` (the front-end kit).
+- Two rumble paths: upstream's `pav_app::pad_fx`, for Shardfall's events and 52in1, and our
+  `pav_app::rumble`, for hook games' `FrameEffects`.
+- Two settings stores: upstream's `save::Prefs` and our `pav_front` settings v2.
+- Two UI tools: upstream's `ui` and our `front`.
+
+Folding each pair into one is a later job.
 
 Every local change to the engine is listed below, grouped by crate, so it can be sent upstream or
 re-applied on a newer engine. "Engine" means every crate except `crates/blacktap` (the game) and

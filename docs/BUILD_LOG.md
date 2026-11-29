@@ -6,6 +6,55 @@ compactions: after any restart read §14, then the top of this file, then `git l
 
 ---
 
+## 2026-11-28 — Stage 2: the engine synced with shardfall `d199a74`
+
+**Built** (`docs/UPDATE_PLAN.md` §6, Stage 2)
+- Shardfall's 34 PRs since `0098196` (#75–#107) merged in with a merge commit (`5e19beb`), so
+  `d199a74` is an ancestor of `main`.
+  - It came in on a local graft (`git replace --graft 514fc6f 0098196`), deleted after.
+  - What came: `lines` (languages), the plaza and splash, controller-first input, upstream's
+    `pav_ui`, the 52in1 plumbing (`hub`, `round`, `coop`, moments), #76 patched copies'
+    materials, #78 the campaign bot.
+- 25 files conflicted, as the trial predicted. Their resolutions are in the merge commit's
+  message and `ENGINE_UPSTREAM.md`, "The sync with `d199a74`".
+- Breaks git didn't flag, fixed:
+  - a 52in1 session ran Shardfall's round for any page; now only when the page starts on
+    Shardfall;
+  - `capture` would draw Black Tap's HUD by default; a hook game draws it only with `ui=true`;
+  - `build-game.sh` failed on the packer's icon step; `--icon` now gives the page its own
+    icon;
+  - the page would carry Shardfall's line book and fonts (`build-web.sh --no-lines` until
+    Stage 3);
+  - `zones::Label.lean` in `structures.rs`;
+  - `pav_app`'s `touch` moved to `pav_ui`;
+  - `check.sh` tests `pav_ui` and `pav_app`, and its WGSL base is `d199a74`.
+- `dist/` rebuilt: 13,963,235 bytes (+0.5 MB of engine code). `README.md` links it.
+
+**Verified**
+- `scripts/check.sh --full`: **all green, 17 m 23 s**:
+  - fmt, clippy `-D warnings` native and wasm32, WGSL;
+  - tests **763 passed, 0 failed, 15 ignored** (612 before: upstream's tests plus `pav_app`'s and
+    `pav_ui`'s);
+  - each Round × 5 seeds, the whole Tab × 3, 30 min of attract.
+- Captures against the pre-merge build (title, Rounds 1–6 at tick 240, Round 2's HUD): identical,
+  except Round 5 (RMSE 0.017).
+  - There, a dithered patch on the sand between camera and player is gone: upstream's "keep the
+    ground" in `cut_away` (#83/#84) stops the occluder fade from dithering the floor.
+- `node scripts/browser_check.mjs`: 6 of 10, the same as the committed build. The 4 failures are
+  the container's Chrome 158 (2026-11-28 entry).
+- Windows: `scripts/build-windows.sh` 2 m 54 s, `shardfall.exe` 91,764,361 bytes (+7.5 MB: the Noto fonts
+  native builds now carry); `scripts/smoke-windows.sh 30`: scene `blacktap`, title 2.4 s, boot 4.1 s,
+  attract 11.1 s (DEMO PLAY over the Second Round), 0 ERROR / WARN / CRASH.
+
+**Decisions** (the plan's decision 8)
+- The start scene is the first game with a front end, else upstream's splash and plaza.
+- A game's camera hint skips the height and front cuts (as before); `max_reach` limits the engine
+  rig only.
+- Two UI crates, two rumble paths, two settings stores and two UI tools stay side by side for now
+  (`ENGINE_UPSTREAM.md`).
+
+---
+
 ## 2026-11-28 — Stage 1 of the update plan: our UI kit is `pav_front`, the base is findable
 
 **Built** (`docs/UPDATE_PLAN.md` §6, Stage 1)

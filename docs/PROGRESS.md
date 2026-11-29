@@ -2,9 +2,9 @@
 
 The current state of this repository, kept to one page because every session reads it (Claude
 Code loads it through `CLAUDE.md`). This repository is the game **Assassin's Keg: Black Tap**
-(`README.md`) on the Pavilion engine, vendored from shardfall @ `0098196` and extended. The
-game's journal is `docs/BUILD_LOG.md`, newest first; `docs/HISTORY.md` is shardfall's journal up
-to the vendoring (search it for engine background; don't add to it).
+(`README.md`) on the Pavilion engine, vendored from shardfall @ `0098196`, synced to `d199a74`, and extended.
+The game's journal is `docs/BUILD_LOG.md`, newest first; `docs/HISTORY.md` is shardfall's journal
+up to the sync (search it for engine background; don't add to it).
 
 ## Where things stand (2026-11-28)
 - **Shipped** (PR #1, merged 2026-10-17): one polished level, Tab I (a 1.2 km sea, three islands,
@@ -49,9 +49,9 @@ to the vendoring (search it for engine background; don't add to it).
 - Some data files ignore unknown fields and some references aren't checked: CONTENT_GUIDE,
   "What no check catches". The art checklist's one note: the barracks' back wall is plain.
 - PR #1 had no code review (Codex hit its usage limit).
-- Engine (shardfall's open issues at the vendoring): its egui HUD and menus are invisible to the
-  tools (the game's own UI isn't: `pav front`); the `campaign` bot stalls on Shardfall's level 4;
-  copies of one asset patched to different materials under one key draw one material.
+- Engine (shardfall at `d199a74`): its pause menu is invisible to the tools (Shardfall's windows
+  aren't: `pav ui`; ours aren't: `pav front`); two UI crates, rumble paths and settings stores
+  side by side (`ENGINE_UPSTREAM.md`, "The sync").
 
 ## Keeping this page current
 When you finish something, add a dated entry at the top of `docs/BUILD_LOG.md` (what changed,
