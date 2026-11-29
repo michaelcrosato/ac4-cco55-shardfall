@@ -31,7 +31,7 @@ the sync (search it for engine background; don't add to it).
   `crates/pav_front`; engine changes: `ENGINE_UPSTREAM.md`; content: `docs/CONTENT_GUIDE.md`.
 
 ## Next
-- **The user's:** play touch on a real phone; the hub's harness on a GPU machine (HUB_HANDOFF §2).
+- **The user's:** the hub's harness on a GPU machine (HUB_HANDOFF §2): its "draws its screen".
 - **Also the user's:** play the `.exe` on real Windows; send the engine changes upstream
   (`ENGINE_UPSTREAM.md`); anything past `PLAN.md` §17.2's scope guards. More content:
   `docs/CONTENT_GUIDE.md`, `scripts/check.sh` (`--full` after Round changes), then `dist/`.
@@ -44,7 +44,7 @@ the sync (search it for engine background; don't add to it).
 - The browser check proves boot, attract, the phone flows and no errors only: WebGPU runs on
   SwiftShader at under 0.1 fps, its compositor on lavapipe (Chrome 158 kept no device on
   SwiftShader's), and screenshots show a blank page. Touch play is checked in Chrome's phone
-  emulation and natively, not on a real phone. Browser audio starts after the first input.
+  emulation, natively and by the owner on a real phone. Browser audio starts after the first input.
 - Some data files ignore unknown fields and some references aren't checked: CONTENT_GUIDE,
   "What no check catches". The art checklist's one note: the barracks' back wall is plain.
 - PR #1 had no code review (Codex hit its usage limit).
